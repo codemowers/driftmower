@@ -128,6 +128,8 @@ provide them; when a dry-run probe shows the cluster does not, an OIDC install
 first sets up the platform's CA trust layer (trust-manager and a
 `trusted-ca-certs` Bundle; cert-manager only if you tick it), listed in the
 confirmation dialog ([CA certificates](../docs/deployment.md#ca-certificates)).
+A full install also adds nodestatd (the per-node image inventory) to
+`kube-system` when it is missing, before Driftmower itself.
 
 When MCP has no advertised URL or Ingress, desktop discovery opens a native
 Kubernetes port-forward on an OS-assigned `127.0.0.1` port. Settings marks it
