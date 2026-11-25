@@ -123,6 +123,12 @@ one-click install use that chart directory instead of the published chart.
 It still uses the latest release's image references; the shown command keeps
 the published chart.
 
+Driftmower's images carry no CA certificates and expect the cluster to
+provide them; when a dry-run probe shows the cluster does not, an OIDC install
+first sets up the platform's CA trust layer (trust-manager and a
+`trusted-ca-certs` Bundle; cert-manager only if you tick it), listed in the
+confirmation dialog ([CA certificates](../docs/deployment.md#ca-certificates)).
+
 When MCP has no advertised URL or Ingress, desktop discovery opens a native
 Kubernetes port-forward on an OS-assigned `127.0.0.1` port. Settings marks it
 **Port-forward**. It uses the same resolved kubeconfig credentials and needs

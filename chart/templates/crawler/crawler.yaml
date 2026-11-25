@@ -92,6 +92,7 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            {{- with include "driftmower.trustedCA.env" . }}{{ . | nindent 12 }}{{- end }}
             - name: MCP_ENABLED
               value: {{ .Values.crawler.mcp.enabled | quote }}
             {{- if and .Values.mcp.enabled (ne .Values.mcp.auth.mode "anonymous") }}
@@ -154,6 +155,7 @@ spec:
             - name: lifecycle-mappings
               mountPath: /etc/driftmower-lifecycle
               readOnly: true
+            {{- with include "driftmower.trustedCA.volumeMount" . }}{{ . | nindent 12 }}{{- end }}
           {{- if .Values.crawler.githubEnterprise }}
             {{- range $i, $host := .Values.crawler.githubEnterprise }}
             - name: github-enterprise-{{ $i }}
@@ -188,6 +190,7 @@ spec:
         - name: lifecycle-mappings
           configMap:
             name: {{ .Values.crawler.lifecycle.configMapName | default (printf "%s-lifecycle" .Release.Name) | quote }}
+        {{- with include "driftmower.trustedCA.volume" . }}{{ . | nindent 8 }}{{- end }}
       {{- if .Values.crawler.githubEnterprise }}
         {{- range $i, $host := .Values.crawler.githubEnterprise }}
         - name: github-enterprise-{{ $i }}
