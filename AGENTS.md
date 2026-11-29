@@ -123,6 +123,31 @@ int128's plugin using the OIDC issuer/client arguments; never pass OIDC cache or
 browser flags to Azure's binary. Cloud CLI sessions remain managed
 by their own providers; pass the assigned browser helper where supported.
 
+When an API server answers but has no MCP Service, Settings explains that
+Driftmower is not installed, shows a copyable `helm upgrade --install` command
+with an explicit `--kube-context`, and notes that organizational policy may
+require the cluster's own workflow for new workloads. One-click install is an
+explicit, confirmed person action: it runs local `helm` against a temporary
+single-context kubeconfig holding the credentials discovery already resolved
+(never a credential plugin; SSH jump forwards keep TLS server-name
+verification), and deletes it afterwards. Clusters with Passmower's OIDCClient
+API get chart defaults when a server-side dry run shows admission expanding
+the short Ingress host `mcp`; without expansion they get rbac MCP without
+Ingresses or hosted UI, reached by port-forward with its canonical OIDC
+audience. Discovery ignores single-label Ingress hosts for the same reason.
+Clusters confirmed without it get the anonymous
+Service-only MCP with `mcp.portForwardOnly`, whose NetworkPolicy leaves
+port-forwarding (and so `pods/portforward` RBAC) as the only access path. When
+the API cannot be inspected, never guess: offer the command and guide only.
+Before changing the cluster, one-click install reads the published chart with
+`helm show` and refuses when it does not define every value it would `--set`
+(helm silently ignores unknown values), then pins that checked `--version`.
+Without a default StorageClass the person chooses one for the operator and
+registry scraper claims; never pick one silently. The developer-only
+`DRIFTMOWER_INSTALL_CHART` points one-click install at a local chart directory,
+checked the same way but unpinned, with the latest published release's
+immutable image references.
+
 Desktop Settings groups kubeconfig entries by API server and authentication
 identity, retaining namespace aliases within each connection. Never merge
 different certificates, tokens or impersonation identities solely because they
@@ -382,3 +407,28 @@ node-local root process observations come from nodestatd PodProcess resources,
 read on demand with Pod UID and caller Pod/process-resource authorization.
 Keep OCI configured process facts separate from live process evidence. Never
 interpret Kata guest PIDs as host PIDs. Never retain process environments.
+
+## Package inventory and upstream lifecycle cache
+
+Package inventory is a scanner-owned disk projection of retained CycloneDX
+artifacts, evicted with the original artifact, never a browser SBOM cache.
+MCP joins caller-visible live consumers by immutable image digest and exposes
+compact get_packages summaries and per-PURL get_package detail. Preserve PURL
+scope, distro/architecture qualifiers on occurrences and per-version CVE joins.
+
+The source crawler owns retained gzip evidence on its own PVC, separated into
+sources/, releases/, changelogs/, advisories/, http/ and endoflife/. Preserve
+upstream gzip bodies without recompressing; explicitly request gzip and decode
+separate readers. Persist conditional validators with integrity-checked bodies;
+304 refreshes validation time without rewriting the body. Source/advisory
+refresh defaults to six hours; endoflife.date defaults to 14 days. Never freeze
+advisories as immutable or infer current coverage from old cache alone. The
+compressed disk budget defaults to 512 MiB with regenerable oldest-entry eviction.
+
+Bundle default lifecycle rules in the crawler image; ConfigMap mappings add or
+override versionless PURL anchors and reload from the mounted directory. Prefer
+upstream identifiers, keep ambiguous matches unknown, and expose upstream tags,
+links, refresh times and failures. Classification-only rules may identify a
+framework without inventing an endoflife.date product or support policy.
+Crawler download histograms label category, hostname and encoding, measuring
+response-body bytes before decompression; never include paths/queries/credentials.

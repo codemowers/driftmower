@@ -1,0 +1,268 @@
+package dashboard
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	networkingv1 "k8s.io/api/networking/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+)
+
+func TestInstallCommandFollowsClusterAuthCapability(t *testing.T) {
+	anonymous := installCommand("admin@dev cluster", installSettings{authMode: "anonymous"})
+	for _, want := range []string{
+		"helm upgrade --install driftmower oci://ghcr.io/codemowers/charts/driftmower",
+		"--kube-context 'admin@dev cluster'",
+		"--namespace driftmower --create-namespace",
+		"--set mcp.auth.mode=anonymous", "--set mcp.ingress.enabled=false", "--set mcp.portForwardOnly=true",
+		"--set ui.enabled=false", "--set operator.enabled=false", "--set crawler.enabled=false", "--set registryScraper.enabled=false",
+		"'mcp.dashboard.localOrigins={http://localhost:17843}'",
+	} {
+		if !strings.Contains(anonymous, want) {
+			t.Fatalf("anonymous command lacks %q: %s", want, anonymous)
+		}
+	}
+	rbac := installCommand("admin@prod", installSettings{authMode: "rbac", hostExpansion: true})
+	if strings.Contains(rbac, "anonymous") || strings.Contains(rbac, "portForwardOnly") || strings.Contains(rbac, "ingress") || !strings.Contains(rbac, "localOrigins") {
+		t.Fatalf("Passmower clusters with host expansion keep chart defaults: %s", rbac)
+	}
+	unexpanded := installCommand("admin@cluster", installSettings{authMode: "rbac"})
+	if strings.Contains(unexpanded, "anonymous") || !strings.Contains(unexpanded, "--set mcp.ingress.enabled=false") || !strings.Contains(unexpanded, "--set ui.enabled=false") {
+		t.Fatalf("unexpanded short hosts must not be advertised: %s", unexpanded)
+	}
+	if got := shellQuote("it's"); got != `'it'\''s'` {
+		t.Fatal(got)
+	}
+}
+
+func TestInstallOfferDetectsPassmower(t *testing.T) {
+	d := &ContextDiscovery{}
+	client := fake.NewSimpleClientset()
+	if offer := d.installOffer(context.Background(), client, "ctx", false); offer.AuthMode != "anonymous" || offer.Helm {
+		t.Fatalf("cluster without Passmower: %+v", offer)
+	}
+	client.Resources = []*metav1.APIResourceList{{GroupVersion: passmowerGroup, APIResources: []metav1.APIResource{{Name: "oidcclients", Kind: "OIDCClient"}}}}
+	offer := d.installOffer(context.Background(), client, "ctx", true)
+	if offer.AuthMode != "rbac" || !offer.SSHJump || strings.Contains(offer.Command, "anonymous") || offer.HostExpansion || !strings.Contains(offer.Command, "mcp.ingress.enabled=false") {
+		t.Fatalf("cluster with Passmower, no host expansion: %+v", offer)
+	}
+	client.PrependReactor("create", "ingresses", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		create := action.(k8stesting.CreateActionImpl)
+		ingress := create.GetObject().(*networkingv1.Ingress).DeepCopy()
+		if len(create.CreateOptions.DryRun) == 0 {
+			t.Fatal("host expansion check persisted an Ingress")
+		}
+		ingress.Spec.Rules[0].Host += ".example.com"
+		return true, ingress, nil
+	})
+	if offer := d.installOffer(context.Background(), client, "ctx", false); !offer.HostExpansion || strings.Contains(offer.Command, "ingress.enabled") {
+		t.Fatalf("cluster expanding short hosts: %+v", offer)
+	}
+}
+
+// installFixture writes a kubeconfig whose only credential is a static token
+// and returns a desktop discovery that has seen the cluster without MCP.
+func installFixture(t *testing.T, authMode string) (*ContextDiscovery, string) {
+	t.Helper()
+	raw := clientcmdapi.NewConfig()
+	raw.Clusters["c"] = &clientcmdapi.Cluster{Server: "https://api.example:6443", CertificateAuthorityData: []byte("ca"), Extensions: map[string]runtime.Object{desktopExtension: &runtime.Unknown{Raw: []byte(`{"note":"desktop only"}`)}}}
+	raw.AuthInfos["u"] = &clientcmdapi.AuthInfo{Token: "secret-token"}
+	raw.Contexts["admin@example"] = &clientcmdapi.Context{Cluster: "c", AuthInfo: "u", Namespace: "team"}
+	path := filepath.Join(t.TempDir(), "config")
+	if err := clientcmd.WriteToFile(*raw, path); err != nil {
+		t.Fatal(err)
+	}
+	d := StartDiscovery(false, path, true)
+	t.Cleanup(d.Close)
+	d.contexts = []DiscoveredContext{{Key: "identity", Name: "admin@example", Status: "not installed", Install: &InstallOffer{AuthMode: authMode, Helm: true}}}
+	return d, path
+}
+
+func fakeHelm(t *testing.T, exit int) string {
+	t.Helper()
+	dir := t.TempDir()
+	record := filepath.Join(dir, "record")
+	script := "#!/bin/sh\nif [ \"$1\" = show ]; then\n  [ \"$2\" = chart ] && echo 'version: 0.0.0-test' || cat \"${FAKE_CHART_VALUES:-" + chartValuesPath(t) + "}\"\n  exit 0\nfi\nprintf '%s\\n' \"$@\" > " + record + "\ncat \"$KUBECONFIG\" > " + record + ".kubeconfig\necho \"$KUBECONFIG\" > " + record + ".path\n"
+	if exit != 0 {
+		script += "echo 'Error: INSTALLATION FAILED: namespaces is forbidden' >&2\nexit 1\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helm"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	return record
+}
+
+func TestInstallRunsHelmWithResolvedSingleContextKubeconfig(t *testing.T) {
+	d, path := installFixture(t, "anonymous")
+	record := fakeHelm(t, 0)
+	if err := d.Install(context.Background(), "identity", InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(record)
+	for _, want := range []string{"upgrade\n--install\ndriftmower\n", "--kube-context\nadmin@example\n", "--set\nmcp.portForwardOnly=true\n", "--wait\n--timeout\n5m\n"} {
+		if !strings.Contains(string(args), want) {
+			t.Fatalf("helm arguments lack %q:\n%s", want, args)
+		}
+	}
+	if strings.Contains(string(args), path) {
+		t.Fatal("helm received the person's kubeconfig instead of the resolved copy")
+	}
+	kubeconfig, _ := os.ReadFile(record + ".kubeconfig")
+	written, err := clientcmd.Load(kubeconfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(written.Contexts) != 1 || written.CurrentContext != "admin@example" || written.AuthInfos["user"].Token != "secret-token" || written.AuthInfos["user"].Exec != nil || len(written.Clusters["cluster"].Extensions) != 0 {
+		t.Fatalf("install kubeconfig: %s", kubeconfig)
+	}
+	used, _ := os.ReadFile(record + ".path")
+	if _, err := os.Stat(strings.TrimSpace(string(used))); !os.IsNotExist(err) {
+		t.Fatal("temporary kubeconfig with credentials was left behind")
+	}
+	if contexts, _ := d.Snapshot(); contexts[0].Status != "checking" {
+		t.Fatal("successful install did not refresh discovery")
+	}
+}
+
+func TestInstallReportsHelmFailureAndRefusesUnknownAuth(t *testing.T) {
+	d, _ := installFixture(t, "anonymous")
+	fakeHelm(t, 1)
+	err := d.Install(context.Background(), "identity", InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "namespaces is forbidden") {
+		t.Fatalf("helm failure: %v", err)
+	}
+	unknown, _ := installFixture(t, "")
+	if err := unknown.Install(context.Background(), "identity", InstallOptions{}); err == nil {
+		t.Fatal("installed without knowing which auth mode fits the cluster")
+	}
+	if err := d.Install(context.Background(), "missing", InstallOptions{}); err == nil {
+		t.Fatal("unknown connection accepted")
+	}
+}
+
+func TestInstallRouteRequiresSameOrigin(t *testing.T) {
+	d := New(&Config{KubeLogin: true})
+	defer d.Close()
+	d.discovery.contexts = []DiscoveredContext{{Key: "identity", Name: "missing-context", Install: &InstallOffer{AuthMode: "anonymous"}}}
+	record := fakeHelm(t, 0)
+	r := httptest.NewRequest(http.MethodPost, DesktopOrigin+"/api/desktop/install", strings.NewReader(`{"key":"identity"}`))
+	r.Header.Set("Origin", "https://evil.example")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	d.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatal(w.Code)
+	}
+	time.Sleep(10 * time.Millisecond)
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatal("cross-origin request ran helm")
+	}
+}
+
+// chartValuesPath is the repository chart's values.yaml, which the fake helm
+// serves for `helm show values`.
+func chartValuesPath(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("..", "..", "chart", "values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestInstallPinsCheckedChartAndRefusesOlderCharts(t *testing.T) {
+	d, _ := installFixture(t, "anonymous")
+	record := fakeHelm(t, 0)
+	if err := d.Install(context.Background(), "identity", InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(record)
+	if !strings.Contains(string(args), "--version\n0.0.0-test\n") {
+		t.Fatalf("install did not pin the checked chart:\n%s", args)
+	}
+	// A published chart without a value this desktop sets must not install.
+	old := filepath.Join(t.TempDir(), "values.yaml")
+	body, _ := os.ReadFile(chartValuesPath(t))
+	if err := os.WriteFile(old, []byte(strings.Replace(string(body), "portForwardOnly:", "removedForTest:", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_CHART_VALUES", old)
+	_ = os.Remove(record)
+	err := d.Install(context.Background(), "identity", InstallOptions{})
+	if err == nil || !strings.Contains(err.Error(), "0.0.0-test") || !strings.Contains(err.Error(), "mcp.portForwardOnly") {
+		t.Fatalf("older chart: %v", err)
+	}
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatal("helm installed a chart lacking required values")
+	}
+}
+
+func TestInstallRequiresStorageClassWithoutClusterDefault(t *testing.T) {
+	client := fake.NewSimpleClientset(
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "zfs"}},
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "hostpath"}},
+	)
+	client.Resources = []*metav1.APIResourceList{{GroupVersion: passmowerGroup, APIResources: []metav1.APIResource{{Name: "oidcclients"}}}}
+	offer := (&ContextDiscovery{}).installOffer(context.Background(), client, "ctx", false)
+	if strings.Join(offer.StorageClasses, ",") != "hostpath,zfs" || offer.DefaultStorageClass != "" || !strings.Contains(offer.Command, "operator.sbomStorageClassName=<storage-class>") {
+		t.Fatalf("no default StorageClass: %+v", offer)
+	}
+	withDefault := fake.NewSimpleClientset(&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "longhorn", Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}})
+	withDefault.Resources = client.Resources
+	if offer := (&ContextDiscovery{}).installOffer(context.Background(), withDefault, "ctx", false); offer.DefaultStorageClass != "longhorn" || strings.Contains(offer.Command, "StorageClassName") {
+		t.Fatalf("default StorageClass: %+v", offer)
+	}
+
+	d, _ := installFixture(t, "rbac")
+	d.contexts[0].Install.StorageClasses = []string{"hostpath", "zfs"}
+	record := fakeHelm(t, 0)
+	for _, choice := range []string{"", "missing"} {
+		if err := d.Install(context.Background(), "identity", InstallOptions{StorageClass: choice}); err == nil || !strings.Contains(err.Error(), "StorageClass") {
+			t.Fatalf("storage %q: %v", choice, err)
+		}
+	}
+	if err := d.Install(context.Background(), "identity", InstallOptions{StorageClass: "zfs"}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(record)
+	for _, want := range []string{"operator.sbomStorageClassName=zfs", "registryScraper.storageClassName=zfs"} {
+		if !strings.Contains(string(args), want) {
+			t.Fatalf("missing %s:\n%s", want, args)
+		}
+	}
+}
+
+func TestLocalChartOverrideUsesPublishedImagesUnpinned(t *testing.T) {
+	d, _ := installFixture(t, "anonymous")
+	record := fakeHelm(t, 0)
+	local := filepath.Dir(chartValuesPath(t))
+	t.Setenv("DRIFTMOWER_INSTALL_CHART", local)
+	if err := d.Install(context.Background(), "identity", InstallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(record)
+	if !strings.Contains(string(args), "\n"+local+"\n") || strings.Contains(string(args), "--version") {
+		t.Fatalf("local chart not used unpinned:\n%s", args)
+	}
+	for _, want := range []string{"--set\nmcp.image=driftmower-mcp\n", "--set\noperator.databaseImage="} {
+		if !strings.Contains(string(args), want) {
+			t.Fatalf("release image %q not set:\n%s", want, args)
+		}
+	}
+	if offer := d.contexts[0].Install; strings.Contains(installCommand("ctx", installSettings{authMode: offer.AuthMode}), local) {
+		t.Fatal("the copyable command must keep the published chart")
+	}
+}

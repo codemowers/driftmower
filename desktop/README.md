@@ -104,6 +104,25 @@ directory containing Firefox's `profiles.ini` (by default the XDG
 `~/.config/mozilla/firefox`, `~/.mozilla/firefox` or the Snap copy on Linux). Clear the selector to use the current
 profile without a saved assignment.
 
+When an API server answers but Driftmower is not installed, Settings says so
+and shows the `helm upgrade --install` command for that context. If `helm` is
+installed, **Install Driftmower…** runs it after a confirmation; check first
+whether your organization requires new cluster workloads to go through its own
+workflow (GitOps, review or a platform team). The desktop gives helm a
+temporary kubeconfig with the credentials it already resolved, so no
+credential plugin runs, and removes it afterwards. Clusters with Passmower get
+the chart defaults when their admission expands the chart's short Ingress hosts
+(checked with a server-side dry run); otherwise MCP is installed without
+Ingresses or the hosted dashboard and reached by port-forward. Others get an anonymous MCP only, reachable solely by
+port-forwarding (`mcp.portForwardOnly`), see
+[access modes](../docs/deployment.md#access-modes). Install first checks
+that the published chart defines every value it sets and pins that version,
+and asks for a StorageClass when the cluster has no default one.
+For development, `DRIFTMOWER_INSTALL_CHART=/path/to/driftmower/chart` makes
+one-click install use that chart directory instead of the published chart.
+It still uses the latest release's image references; the shown command keeps
+the published chart.
+
 When MCP has no advertised URL or Ingress, desktop discovery opens a native
 Kubernetes port-forward on an OS-assigned `127.0.0.1` port. Settings marks it
 **Port-forward**. It uses the same resolved kubeconfig credentials and needs
