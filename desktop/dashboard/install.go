@@ -278,8 +278,8 @@ func (d *ContextDiscovery) installKubeconfig(raw *clientcmdapi.Config, name, key
 		cluster.Server = u.String()
 		cluster.ProxyURL = ""
 	}
-	if d.chrome != nil {
-		if err := d.chrome.prepare(auth, cluster.Server, key); err != nil {
+	if d.browser != nil {
+		if err := d.browser.prepare(auth, cluster.Server, key); err != nil {
 			return "", err
 		}
 	}
