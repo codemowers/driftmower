@@ -137,6 +137,42 @@ func TestInstallRunsHelmWithResolvedSingleContextKubeconfig(t *testing.T) {
 	}
 }
 
+func TestInstallKubeconfigUsesFirefoxProfileTokenCache(t *testing.T) {
+	browser, _ := firefoxFixture(t)
+	auth := oidcUser()
+	auth.Extensions = map[string]runtime.Object{desktopExtension: &runtime.Unknown{Raw: []byte(`{"firefoxProfile":{"directory":"Profiles/abc.default-release","name":"Personal"}}`)}}
+	raw := clientcmdapi.NewConfig()
+	raw.Clusters["c"] = &clientcmdapi.Cluster{Server: "https://api.example"}
+	raw.AuthInfos["u"] = auth
+	raw.Contexts["ctx"] = &clientcmdapi.Context{Cluster: "c", AuthInfo: "u"}
+
+	prepared := auth.DeepCopy()
+	if err := browser.prepare(prepared, raw.Clusters["c"].Server, "identity"); err != nil {
+		t.Fatal(err)
+	}
+	flags, _ := oidcLoginFlags(prepared.Exec)
+	cache := flags["token-cache-dir"]
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	token := idToken(t, time.Now().Add(time.Hour))
+	if err := os.WriteFile(filepath.Join(cache, "token.json"), []byte(`{"id_token":"`+token+`"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := &ContextDiscovery{browser: browser}
+	path, err := d.installKubeconfig(raw, "ctx", "identity", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := clientcmd.LoadFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written.AuthInfos["user"].Token != token || written.AuthInfos["user"].Exec != nil || auth.Exec == nil {
+		t.Fatal("installer did not resolve the profile-scoped token without changing the original auth")
+	}
+}
+
 func TestInstallReportsHelmFailureAndRefusesUnknownAuth(t *testing.T) {
 	d, _ := installFixture(t, "anonymous")
 	fakeHelm(t, 1)
