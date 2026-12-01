@@ -9,6 +9,7 @@
 !internal/**/*.html
 !internal/lifecycle/
 !internal/lifecycle/defaults.json
+!internal/lifecycle/distro-packages.json
 !operator/
 !operator/**/*.go
 **/*_test.go

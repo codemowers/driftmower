@@ -331,6 +331,7 @@ func readPackages(ctx context.Context, w *Workloads, id authz.Identity, in packa
 			link.Released = ""
 			link.ActiveSupportEnd = ""
 			link.Latest = ""
+			link.UpstreamVersion = ""
 			p.Lifecycle = &link
 		}
 		out.Packages = append(out.Packages, *p)

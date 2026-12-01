@@ -14,6 +14,7 @@
 !internal/**/*.html
 !internal/lifecycle/
 !internal/lifecycle/defaults.json
+!internal/lifecycle/distro-packages.json
 **/*_test.go
 /chart/cluster-values/
 /scripts/promote-images.sh

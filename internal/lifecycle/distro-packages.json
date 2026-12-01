@@ -1,0 +1,76 @@
+[
+  {
+    "product": "python",
+    "packages": [
+      "^(?:lib)?python-?(?P<major>[23])(?:[._]?(?P<minor>[0-9]+))?(?:-(?:stdlib|minimal|libs|lib|dev|devel|dbg|debug|base|doc|docs|examples|full|venv|tests|testsuite|tkinter|gdbm|sqlite|dbm|idle|nopie|pyc|pycache))?$",
+      "^libpython(?P<major>[23])_(?P<minor>[0-9]+)-[0-9]+_[0-9]+$",
+      "^python(?:-(?:base|minimal|libs|dev|devel|dbg|doc|docs|tests))?$",
+      "^libpython(?P<major>[23])(?:[._](?P<minor>[0-9]+))?t64(?:-(?:dbg|dev|devel))?$"
+    ]
+  },
+  {
+    "product": "nodejs",
+    "packages": [
+      "^nodejs(?:-?(?P<major>[0-9]+))?(?:-(?:libs|dev|devel|doc|docs|debug|headers))?$",
+      "^libnode(?:[0-9]+|-(?:dev|devel|debug))$"
+    ]
+  },
+  {
+    "product": "ruby",
+    "packages": [
+      "^(?:lib)?ruby(?P<major>[0-9])(?:[._]?(?P<minor>[0-9]+))?(?:-(?:libs|dev|devel|doc|docs|base|full|static))?$",
+      "^ruby(?:-(?:libs|dev|devel|doc|docs|base|full|static))?$",
+      "^libruby(?P<major>[0-9])_(?P<minor>[0-9]+)-[0-9]+_[0-9]+$"
+    ]
+  },
+  {
+    "product": "perl",
+    "packages": [
+      "^(?:lib)?perl(?P<major>5)(?:[._](?P<minor>[0-9]+))?(?:-(?:libs|base|dev|devel|doc|docs|interpreter))?$",
+      "^perl(?:-(?:libs|base|dev|devel|doc|docs|interpreter))?$",
+      "^libperl(?P<major>5)[._](?P<minor>[0-9]+)t64$",
+      "^perl-modules-(?P<major>5)\\.(?P<minor>[0-9]+)$"
+    ]
+  },
+  {
+    "product": "php",
+    "packages": [
+      "^php(?P<major>[0-9])(?:[._]?(?P<minor>[0-9]+))?(?:-(?:common|cli|fpm|cgi|dev|devel|dbg|debug|doc|docs|opcache|bcmath|bz2|calendar|ctype|curl|dba|dom|enchant|exif|fileinfo|ftp|gd|gettext|gmp|iconv|intl|ldap|mbstring|mysqli?|mysqlnd|odbc|openssl|pcntl|pdo(?:_mysql|_pgsql|_sqlite)?|pgsql|phar|posix|session|shmop|simplexml|snmp|soap|sockets|sodium|sqlite3|sysvmsg|sysvsem|sysvshm|tokenizer|xml|xmlreader|xmlwriter|xsl|zip))?$",
+      "^php(?:-(?:common|cli|fpm|cgi|dev|devel|opcache))?$",
+      "^libapache2-mod-php(?P<major>[0-9])(?:\\.(?P<minor>[0-9]+))?$"
+    ]
+  },
+  {
+    "product": "openssl",
+    "versionPattern": "^(?:([0-9]+(?:\\.[0-9]+)+)|((?:0|1)\\.[0-9]+\\.[0-9]+)[a-z]{1,2})$",
+    "versionReplacement": "${1}${2}",
+    "packages": [
+      "^openssl(?P<major>[0-9]+)?(?:[._](?P<minor>[0-9]+))?(?:-(?:libs|dev|devel|doc|docs|static|utils))?$",
+      "^lib(?:ssl|crypto)(?P<major>[0-9]+)(?:\\.(?P<minor>[0-9]+)(?:\\.[0-9]+)?)?(?:t64)?$",
+      "^libssl-(?:dev|doc)$",
+      "^libopenssl(?P<major>[0-9]+)(?:_(?P<minor>[0-9]+))?(?:-(?:dev|devel|hmac))?$"
+    ]
+  },
+  {
+    "product": "sqlite",
+    "packages": [
+      "^sqlite3?(?:-(?:libs|dev|devel|doc|docs|tools|static))?$",
+      "^libsqlite3(?:-[0-9]+|-(?:dev|devel|doc))?$"
+    ]
+  },
+  {
+    "product": "postgresql",
+    "packages": [
+      "^postgresql(?P<major>[0-9]+)?(?:-(?:client|server|libs|dev|devel|contrib|doc|docs))?$",
+      "^postgresql(?:-(?:client|server))?-(?P<major>[0-9]+)$",
+      "^lib(?:pq|ecpg|pgtypes)(?:[0-9]+|-(?:dev|devel))$"
+    ]
+  },
+  {
+    "product": "go",
+    "packages": [
+      "^golang-(?P<major>[0-9]+)\\.(?P<minor>[0-9]+)(?:-(?:go|src|doc))?$",
+      "^(?:go|golang)(?:-(?:go|src|doc|docs|bin))?$"
+    ]
+  }
+]

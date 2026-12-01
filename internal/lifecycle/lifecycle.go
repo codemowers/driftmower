@@ -59,6 +59,7 @@ type Query struct {
 func (q Query) Key() string { return q.PURL + "@" + q.Version }
 
 type Match struct {
+	UpstreamVersion  string   `json:"upstreamVersion,omitempty"`
 	Released         string   `json:"released,omitempty"`
 	ActiveSupportEnd string   `json:"activeSupportEnd,omitempty"`
 	Product          string   `json:"product"`
@@ -124,13 +125,19 @@ func Rules(overrides []byte) (map[string]Rule, error) {
 func Resolve(products []Product, rules map[string]Rule, queries []Query) map[string]Match {
 	byName := map[string]*Product{}
 	byPURL := map[string][]*Product{}
+	byDistroName := map[string][]*Product{}
 	for i := range products {
 		p := &products[i]
 		byName[p.Name] = p
 		for _, id := range p.Identifiers {
 			if id.Type == "purl" {
 				key := Identity(id.ID)
-				byPURL[key] = append(byPURL[key], p)
+				if !slices.Contains(byPURL[key], p) {
+					byPURL[key] = append(byPURL[key], p)
+				}
+				if _, name, ok := distroIdentity(key); ok && !slices.Contains(byDistroName[name], p) {
+					byDistroName[name] = append(byDistroName[name], p)
+				}
 			}
 		}
 	}
@@ -140,14 +147,31 @@ func Resolve(products []Product, rules map[string]Rule, queries []Query) map[str
 		rule, custom := rules[key]
 		var product *Product
 		mapping := "purl"
+		ecosystem, name, distro := distroIdentity(key)
+		var family familyMatch
+		knownFamily := false
+		if distro {
+			family, knownFamily = splitPackage(name)
+		}
 		if custom {
 			if rule.Disabled {
 				continue
 			}
 			product = byName[rule.Product]
 			mapping = "mapping"
-		} else if len(byPURL[key]) == 1 {
+		} else if len(byPURL[key]) > 0 {
+			if len(byPURL[key]) != 1 {
+				continue
+			}
 			product = byPURL[key][0]
+		} else if distro && len(byDistroName[name]) > 1 {
+			continue
+		} else if distro && knownFamily {
+			product = byName[family.family.Product]
+			mapping = "package-family"
+		} else if distro && len(byDistroName[name]) == 1 {
+			product = byDistroName[name][0]
+			mapping = "distro-purl"
 		}
 		if product == nil {
 			if custom && rule.Label != "" {
@@ -167,9 +191,23 @@ func Resolve(products []Product, rules map[string]Rule, queries []Query) map[str
 				continue
 			}
 			version = re.ReplaceAllString(version, rule.VersionReplacement)
+		} else if distro {
+			version = normalizeDistroVersion(ecosystem, version)
+		}
+		upstreamVersion := version
+		if !custom && distro && knownFamily && family.family.Product == product.Name {
+			var ok bool
+			version, ok = family.normalize(version)
+			if !ok {
+				out[q.Key()] = m
+				continue
+			}
 		}
 		// Never guess a stable release cycle for prereleases or vendor suffixes.
 		if rule.Cycle != "" || numericVersion.MatchString(version) {
+			if numericVersion.MatchString(version) {
+				m.UpstreamVersion = upstreamVersion
+			}
 			var best *Release
 			for i := range product.Releases {
 				r := &product.Releases[i]
