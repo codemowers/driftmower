@@ -7,17 +7,19 @@ import (
 )
 
 type DashboardConfigResponse struct {
-	ConfigUpdates          bool                `json:"configUpdates,omitempty"`
-	DiscoveryError         string              `json:"discoveryError,omitempty"`
-	BrowserProfiles        []BrowserProfile    `json:"browserProfiles,omitempty"`
-	Browser                Browser             `json:"browser,omitempty"`
-	BrowserProfilesEnabled bool                `json:"browserProfilesEnabled,omitempty"`
-	BrowserProfilesError   string              `json:"browserProfilesError,omitempty"`
-	KubeContext            string              `json:"kubeContext,omitempty"`
-	McpURL                 string              `json:"mcpUrl"`
-	Clusters               []ClusterEndpoint   `json:"clusters"`
-	Contexts               []DiscoveredContext `json:"contexts"`
-	DiscoveryEnabled       bool                `json:"discoveryEnabled"`
+	ConfigUpdates           bool                `json:"configUpdates,omitempty"`
+	DiscoveryError          string              `json:"discoveryError,omitempty"`
+	BrowserProfiles         []BrowserProfile    `json:"browserProfiles,omitempty"`
+	Browser                 Browser             `json:"browser,omitempty"`
+	BrowserProfilesEnabled  bool                `json:"browserProfilesEnabled,omitempty"`
+	BrowserProfilesError    string              `json:"browserProfilesError,omitempty"`
+	KubeContext             string              `json:"kubeContext,omitempty"`
+	McpURL                  string              `json:"mcpUrl"`
+	PlatformManagerURL      string              `json:"platformManagerUrl,omitempty"`
+	PlatformManagerResource string              `json:"platformManagerResource,omitempty"`
+	Clusters                []ClusterEndpoint   `json:"clusters"`
+	Contexts                []DiscoveredContext `json:"contexts"`
+	DiscoveryEnabled        bool                `json:"discoveryEnabled"`
 }
 
 type Dashboard struct {
@@ -54,13 +56,15 @@ func (d *Dashboard) GetConfig() DashboardConfigResponse {
 	allClusters = append(allClusters, availableClusters...)
 
 	result := DashboardConfigResponse{
-		ConfigUpdates:    d.cfg.KubeLogin,
-		DiscoveryError:   d.discovery.watchError(),
-		KubeContext:      d.cfg.KubeContext,
-		McpURL:           d.cfg.McpURL,
-		Clusters:         allClusters,
-		Contexts:         contexts,
-		DiscoveryEnabled: d.cfg.DiscoverKubeconfig,
+		ConfigUpdates:           d.cfg.KubeLogin,
+		DiscoveryError:          d.discovery.watchError(),
+		KubeContext:             d.cfg.KubeContext,
+		McpURL:                  d.cfg.McpURL,
+		PlatformManagerURL:      d.cfg.PlatformManagerURL,
+		PlatformManagerResource: d.cfg.PlatformManagerResource,
+		Clusters:                allClusters,
+		Contexts:                contexts,
+		DiscoveryEnabled:        d.cfg.DiscoverKubeconfig,
 	}
 	if d.cfg.BrowserProfiles != nil {
 		result.BrowserProfilesEnabled = true

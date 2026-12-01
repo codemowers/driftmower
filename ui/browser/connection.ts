@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 // dashboard's Content-Security-Policy (no unsafe-eval) forbids.
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/cfworker"
 import { type Tool, ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
-import { InMemoryWebStorage,UserManager,WebStorageStateStore,type User } from "oidc-client-ts"
+import { InMemoryWebStorage,UserManager,WebStorageStateStore,type SigninSilentArgs,type User,type UserManagerSettings } from "oidc-client-ts"
 import { useKubeconfigState } from "@/lib/kubernetes/context-state"
 import { connectionForEndpoint, type InstallOptions, type KubeconfigConnection } from "@/lib/kubernetes/contexts"
 import { navigate } from "./navigation"
@@ -14,16 +14,17 @@ import { loginDestination, loginCallbackDestination } from "@/lib/connection/log
 import { claimLoginRecovery, loginRecoveryKey, loginReturnKey } from "@/lib/connection/login-recovery"
 import { connectionTitle } from "@/lib/kubernetes/labels"
 import { fetchWithContext, mcpOperation, requestError } from "@/lib/http/request"
+import { authorizationResources, noTokenResponse, notConfiguredResponse, platformManagerRequestUrl, platformManagerTarget, readTokenResponse, serialQueue, tokenUsable, unreachableResponse, type PlatformManagerTarget, type ResourceToken } from "@/lib/tenancy/platform-manager"
 export { contextTitle } from "@/lib/kubernetes/labels"
 import { connectionProgress, connectionStage, useConnectionProgress } from "@/lib/connection/progress"
 export { connectionProgress, restoreConnectionProgress, useConnectionProgress } from "@/lib/connection/progress"
 
 export type ClusterEndpoint = { name: string; url: string; contextKey?: string; authMethod?: string; portForward?:boolean }
-export type ClientConfig = { authMode?: "oidc"; clientId: string; issuer: string; resource: string; scopes: string[] } | { authMode:"anonymous" }
+export type ClientConfig = { authMode?: "oidc"; clientId: string; nativeClientId?: string; issuer: string; resource: string; scopes: string[] } | { authMode:"anonymous" }
 export type BrowserProfile = {directory:string;name:string}
 export function browserName(config?:{browser?:DesktopBrowser}|null){return config?.browser==="firefox"?"Firefox":"Chrome"}
 export type DesktopBrowser = "chrome"|"firefox"
-export type DashboardConfig = { configUpdates?:boolean;discoveryError?:string; browser?:DesktopBrowser;browserProfilesEnabled?:boolean;browserProfiles?:BrowserProfile[];browserProfilesError?:string;kubeContext?: string;  mcpUrl?: string; clusters?: ClusterEndpoint[]; discoveryEnabled?: boolean; contexts?: KubeconfigConnection[] }
+export type DashboardConfig = { configUpdates?:boolean;discoveryError?:string; browser?:DesktopBrowser;browserProfilesEnabled?:boolean;browserProfiles?:BrowserProfile[];browserProfilesError?:string;kubeContext?: string;  mcpUrl?: string; platformManagerUrl?: string; platformManagerResource?: string; clusters?: ClusterEndpoint[]; discoveryEnabled?: boolean; contexts?: KubeconfigConnection[] }
 let dashboardConfig: Promise<DashboardConfig> | null = null
 let configLoading = false
 export function deploymentConfig(refresh = false): Promise<DashboardConfig> {
@@ -97,8 +98,51 @@ export function subscribeDesktopConfig(update: ConfigListener["update"], error?:
   }
 }
 
+// One sign-in serves several RFC 8707 resources: the MCP resource is the
+// session's own token, and others (platform-manager) are minted from the same
+// refresh token. Passmower rotates that token on every use, so all refresh
+// grants share one queue and the rotated token is written back to the session.
+class DashboardUserManager extends UserManager {
+  readonly platformManager: PlatformManagerTarget | null
+  private readonly sessionResource: string
+  private readonly serial = serialQueue()
+  private readonly resourceTokens = new Map<string, ResourceToken>()
+  constructor(settings: UserManagerSettings, sessionResource: string, platformManager: PlatformManagerTarget | null) {
+    super(settings)
+    this.sessionResource = sessionResource
+    this.platformManager = platformManager
+    this.events.addUserUnloaded(() => this.resourceTokens.clear())
+  }
+  // Automatic renewal passes no resource; with several granted resources
+  // Passmower cannot choose one, so name the session's resource explicitly.
+  override signinSilent(args: SigninSilentArgs = {}): Promise<User | null> {
+    return this.serial(() => super.signinSilent({ ...args, extraTokenParams: { resource: this.sessionResource, ...args.extraTokenParams } }))
+  }
+  forgetResourceToken(resource: string) { this.resourceTokens.delete(resource) }
+  resourceAccessToken(resource: string): Promise<string> {
+    return this.serial(async () => {
+      const now = Math.floor(Date.now() / 1000)
+      const cached = this.resourceTokens.get(resource)
+      if (tokenUsable(cached, now)) return cached.accessToken
+      const current = await this.getUser()
+      if (!current?.refresh_token) throw new Error("the session has no refresh token; sign in again")
+      const endpoint = await this.metadataService.getTokenEndpoint()
+      if (!endpoint) throw new Error("the identity provider has no token endpoint")
+      const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: current.refresh_token, client_id: this.settings.client_id, resource })
+      const response = await fetchWithContext("OIDC resource token", endpoint, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body })
+      const token = readTokenResponse(response.status, await response.json().catch(() => null), now)
+      if (token.refreshToken && token.refreshToken !== current.refresh_token) {
+        current.refresh_token = token.refreshToken
+        await this.storeUser(current)
+      }
+      this.resourceTokens.set(resource, token)
+      return token.accessToken
+    })
+  }
+}
+
 let client: Client | null = null
-let manager: UserManager | null = null
+let manager: DashboardUserManager | null = null
 let anonymousEndpoint: string | null = null
 let connection: Promise<Client> | null = null
 const memory = new InMemoryWebStorage()
@@ -212,7 +256,7 @@ export async function saveBrowserProfile(key:string,directory:string) {
   if(sessionStorage.getItem("driftmower.pending-connect")===key)sessionStorage.removeItem("driftmower.pending-connect")
   return deploymentConfig(true)
 }
-export async function configure(): Promise<UserManager | null> {
+export async function configure(): Promise<DashboardUserManager | null> {
   const operation=useConnectionProgress.getState().operation
   if (manager) return manager
   const endpoint = await selectedEndpoint()
@@ -227,16 +271,17 @@ export async function configure(): Promise<UserManager | null> {
   const deployment = await deploymentConfig()
   const forwarded = deployment.contexts?.some(c=>c.url===endpoint && c.portForward)
   if (config.resource !== endpoint && !forwarded) throw new Error("MCP resource audience does not match the selected endpoint")
-  manager = new UserManager({
+  const platformManager = platformManagerTarget(deployment, endpoint, config)
+  manager = new DashboardUserManager({
     authority: config.issuer, client_id: config.clientId,
     redirect_uri: `${location.origin}/callback`, response_type: "code",
-    scope: config.scopes.join(" "), resource: config.resource,
+    scope: config.scopes.join(" "), resource: authorizationResources(config.resource, platformManager),
     extraTokenParams: { resource: config.resource },
     automaticSilentRenew: true, loadUserInfo: false,
     // Only the one-time PKCE transaction survives the login redirect.
     stateStore: new WebStorageStateStore({ store: sessionStorage }),
     userStore: new WebStorageStateStore({ store: memory }),
-  })
+  }, config.resource, platformManager)
   return manager
 }
 // Runs the context's kubelogin on this machine (desktop application only);
@@ -415,6 +460,40 @@ async function fetchMcpUninspected(path: string, init: RequestInit): Promise<Res
   const headers = new Headers(init.headers)
   headers.set("Authorization", `Bearer ${current.access_token}`)
   return fetchWithContext("Load MCP data", new URL(path, await selectedEndpoint()), { ...init, headers })
+}
+
+// platform-manager's API, called directly with a token for its resource.
+// Failures come back as responses: 404 when platform-manager is not configured
+// for this dashboard, 401 when no token can be obtained for it, 503 when the
+// request does not reach it (network or CORS).
+export async function fetchPlatformManager(path: string, init: RequestInit = {}): Promise<Response> {
+  const done = inspect({ kind: "http", name: path, method: init.method ?? "GET" })
+  const response = await fetchPlatformManagerUninspected(path, init)
+  if (inspecting()) done({ status: String(response.status) })
+  return response
+}
+async function fetchPlatformManagerUninspected(path: string, init: RequestInit): Promise<Response> {
+  const auth = await configure()
+  const target = auth?.platformManager
+  if (!auth || !target) return notConfiguredResponse()
+  let token: string
+  try {
+    if (!(await auth.getUser())) throw new Error("not signed in")
+    token = await auth.resourceAccessToken(target.resource)
+  } catch (error) {
+    return noTokenResponse(error instanceof Error ? error.message : String(error))
+  }
+  const headers = new Headers(init.headers)
+  headers.set("Authorization", `Bearer ${token}`)
+  let response: Response
+  try {
+    response = await fetchWithContext("Load platform-manager data", platformManagerRequestUrl(target, path), { ...init, headers, credentials: "omit" })
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error
+    return unreachableResponse(error instanceof Error ? error.message : String(error))
+  }
+  if (response.status === 401) auth.forgetResourceToken(target.resource)
+  return response
 }
 
 // One notification handler per client dispatches to every subscriber of a

@@ -43,6 +43,10 @@ spec:
     - groups
     - namespaces
     - offline_access
+  # The /mcp resource these clients request, for Passmower's resource
+  # allowlist.
+  allowedResources:
+    - {{ include "driftmower.mcp.resource" . | quote }}
   tokenEndpointAuthMethod: none
   pkce: true
 {{- end }}

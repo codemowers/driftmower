@@ -1,5 +1,6 @@
 import { useMemo } from "react"
 import { create } from "zustand"
+import { fetchPlatformManager } from "@/browser/connection"
 
 // A sandbox is exactly one namespace. platform-manager used to model a tenant
 // namespace plus 0..n application namespaces; it no longer does, and its API
@@ -53,9 +54,13 @@ function unavailableReasonFor(status: number): SandboxUnavailableReason {
   return "error"
 }
 
+let hydrating = false
+
+// Loads the caller's sandboxes from platform-manager once per page load.
 export function hydrateSandboxContext(): void {
-  if (useSandboxContext.getState().hydrated) return
-  fetch("/api/sandboxes")
+  if (hydrating || useSandboxContext.getState().hydrated) return
+  hydrating = true
+  fetchPlatformManager("/api/sandboxes", { cache: "no-store" })
     .then(async res => {
       if (!res.ok) {
         useSandboxContext.setState({
@@ -81,6 +86,9 @@ export function hydrateSandboxContext(): void {
         unavailableReason: "unreachable",
       }),
     )
+    .finally(() => {
+      hydrating = false
+    })
 }
 
 export const SANDBOX_PARAM = "sandbox"

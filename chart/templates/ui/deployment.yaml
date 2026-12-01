@@ -46,6 +46,12 @@ spec:
             - name: KUBECTL_CONTEXT
               value: {{ . | quote }}
             {{- end }}
+            {{- if and .Values.ui.platformManager.url (ne .Values.mcp.auth.mode "anonymous") }}
+            - name: PLATFORM_MANAGER_URL
+              value: {{ .Values.ui.platformManager.url | quote }}
+            - name: PLATFORM_MANAGER_RESOURCE
+              value: {{ include "driftmower.ui.platformManagerResource" . | quote }}
+            {{- end }}
             - name: MCP_URL
               {{- if eq .Values.mcp.auth.mode "anonymous" }}
               value: {{ .Values.mcp.publicUrl | default "http://127.0.0.1:3000" | quote }}

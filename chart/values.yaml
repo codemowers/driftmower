@@ -211,3 +211,15 @@ ui:
   enabled: true
   image: driftmower-ui
   nodeSelector: {}
+  # platform-manager, which owns sandboxes. The browser calls its
+  # /api/sandboxes and /api/sandboxes/<id>/kubeconfig directly, with a token
+  # for `resource` minted from the dashboard's own Passmower sign-in, so
+  # platform-manager must allow the dashboard origin (CORS) and accept the
+  # dashboard's OIDC client. Empty hides sandbox features. Use fully qualified
+  # URLs: the browser requests `resource` exactly as written.
+  platformManager:
+    # Base URL, e.g. https://platform-manager.example.com
+    url: ""
+    # RFC 8707 resource (platform-manager's token audience); defaults to
+    # <url>/api.
+    resource: ""

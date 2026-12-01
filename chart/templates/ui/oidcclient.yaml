@@ -26,6 +26,14 @@ spec:
     - groups
     - namespaces
     - offline_access
+  # RFC 8707 resources the dashboard requests: this cluster's MCP and, when
+  # configured, platform-manager. Passmower can require clients to list them
+  # (resource allowlist); a listed client may request nothing else.
+  allowedResources:
+    - {{ include "driftmower.mcp.resource" . | quote }}
+    {{- with include "driftmower.ui.platformManagerResource" . }}
+    - {{ . | quote }}
+    {{- end }}
   tokenEndpointAuthMethod: none
   pkce: true
 {{- end }}

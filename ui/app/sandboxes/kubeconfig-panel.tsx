@@ -8,6 +8,7 @@ import CopyButton from "../components/copy-button"
 import { cn } from "@/lib/utils/cn"
 import { readApiError } from "@/lib/utils/read-api-error"
 import { readContext } from "@/lib/features/sandboxes/kubeconfig"
+import { fetchPlatformManager } from "@/browser/connection"
 
 const KREW_INSTALL_URL = "https://krew.sigs.k8s.io/docs/user-guide/setup/install/"
 
@@ -44,7 +45,7 @@ export default function KubeconfigPanel({ sandbox }: { sandbox: string }) {
 
     let cancelled = false
 
-    fetch(`/api/sandboxes/${encodeURIComponent(sandbox)}/kubeconfig`)
+    fetchPlatformManager(`/api/sandboxes/${encodeURIComponent(sandbox)}/kubeconfig`, { cache: "no-store" })
       .then(async res => {
         if (cancelled) return
         if (!res.ok) {

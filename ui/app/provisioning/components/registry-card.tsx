@@ -46,7 +46,7 @@ spec:
 }
 
 // Whether a sandbox has its registry is platform-manager's setting, so it comes
-// from the sandbox list (/api/sandboxes). Where the registry answers, and the
+// from platform-manager's sandbox list (/api/sandboxes). Where the registry answers, and the
 // skaffold.env to build against it, are discovered by driftmower-mcp from the
 // namespace's own Deployment, Service and Ingress, so a host naming convention
 // is never guessed here.
