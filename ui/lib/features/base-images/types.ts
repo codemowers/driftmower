@@ -51,6 +51,13 @@ export type Hierarchy = {
 }
 export type HierarchyResult = { hierarchies: Hierarchy[]; warnings?: string[] }
 
+export function closestBaseStage(hierarchy: Hierarchy): Hierarchy["stages"][number] | undefined {
+  return hierarchy.stages
+    .map(stage => ({ ...stage, candidates: stage.candidates.filter(candidate => candidate.digest !== hierarchy.digest) }))
+    .filter(stage => stage.candidates.length > 0)
+    .sort((a, b) => b.layerCount - a.layerCount)[0]
+}
+
 export function preferredTag(tags: string[]): string {
   const exact = tags.filter(tag => /^v?\d+\.\d+\.\d+/.test(tag))
   return [...(exact.length ? exact : tags)].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ?? "untagged"

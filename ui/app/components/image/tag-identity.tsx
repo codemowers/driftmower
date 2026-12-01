@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
-import CopyButton from "@/app/components/copy-button"
+import BaseImageSummary from "./base-image-summary"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils/cn"
 import { OCI_BASE_NAME, sortedLabelEntries, stripOciPrefix } from "@/lib/utils/oci-labels"
@@ -82,14 +82,7 @@ export default function TagIdentity({ usage }: { usage: ImageUsage }) {
 
       <div className="-mx-5 mt-5 grid grid-cols-[140px_1fr] items-center gap-x-4 gap-y-4 border-t border-gray-200 px-6 pt-4">
         <Row label="Base image">
-          {baseImage ? (
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="break-all text-xs text-gray-600">{baseImage}</span>
-              <CopyButton value={baseImage} />
-            </span>
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )}
+          <BaseImageSummary images={usage.imageInfo.platforms ?? []} declared={baseImage} />
         </Row>
 
         <Row label="Labels" top>
