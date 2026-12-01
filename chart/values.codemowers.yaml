@@ -1,0 +1,31 @@
+# Defaults for codemowers platform clusters, used by Skaffold. Values in
+# DRIFTMOWER_VALUES_FILE, applied after this file, override them.
+priorityClassName: observability-critical
+history:
+  storageClassName: prometheus
+mcp:
+  metrics:
+    prometheusNamespace: monitoring
+  workloadRestart:
+    enabled: true
+  userAccess:
+    enabled: true
+  serviceAccountAuth:
+    enabled: true
+  dashboard:
+    localOrigins:
+      - http://localhost:17843
+      - http://127.0.0.1:17843
+      - http://localhost:8080
+      - http://127.0.0.1:8080
+crawler:
+  storageClassName: scratch
+  nodeSelector:
+    kubernetes.io/arch: amd64
+ui:
+  nodeSelector:
+    kubernetes.io/arch: amd64
+operator:
+  sbomStorageClassName: scratch
+registryScraper:
+  storageClassName: scratch
