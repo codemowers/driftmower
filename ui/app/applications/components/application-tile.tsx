@@ -164,6 +164,8 @@ export default function ApplicationTile({
           <CopyButton value={entry.url} className="relative z-10 shrink-0" />
         </div>
 
+        {entry.source === "ingress" && <p className="text-xs text-muted-foreground">Inferred from Ingress</p>}
+
         {entry.description && (
           <MarkdownText text={entry.description} className="line-clamp-2 text-sm text-muted-foreground" />
         )}

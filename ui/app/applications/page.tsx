@@ -14,6 +14,7 @@ import { useSandboxContext, useSandboxScope } from "@/lib/tenancy/sandbox-contex
 import { resolveManagerLink } from "@/lib/features/applications/manager-link"
 import type { ApplicationEntry } from "@/lib/features/applications/types"
 import LoadingLine from "@/app/components/loading-line"
+import { usePageNotices } from "@/browser/dashboard-notices"
 
 function matches(entry: ApplicationEntry, query: string): boolean {
   if (!query) return true
@@ -25,6 +26,7 @@ function matches(entry: ApplicationEntry, query: string): boolean {
 
 export default function ApplicationsPage() {
   const { launcher, inventory, warnings } = useApplications()
+  usePageNotices("applications", warnings)
   const releaseScores = useClusterState(s => s.data?.rotenness.releaseScores)
   const { namespaces } = useSandboxScope()
   const tenancyKnown = useSandboxContext(s => s.hydrated)
@@ -59,7 +61,7 @@ export default function ApplicationsPage() {
       <Page>
         <PageHeader icon={ICONS.applications}
           title="Applications"
-          subtitle="Registered applications from OIDCClients you can access"
+          subtitle="Registered applications and inferred Ingress entrypoints"
         />
 
         {(launcher.status === "loading" || (launcher.status === "ready" && !tenancyKnown)) && (
@@ -67,7 +69,7 @@ export default function ApplicationsPage() {
         )}
 
         {launcher.status === "error" && (
-          <p className="text-sm text-status-major">
+          <p role="alert" className="text-sm text-status-major-label">
             Failed to load applications: {launcher.message}
           </p>
         )}
@@ -88,21 +90,15 @@ export default function ApplicationsPage() {
               )}
             </div>
 
-            <Card flush title="Registered applications" meta={available.length}>
+            <Card flush title="Applications" meta={available.length}>
               {available.length > 0 ? (
                 renderTiles(available)
               ) : (
                 <p className="px-5 py-4 text-sm text-muted-foreground">
-                  {search ? "No applications match that search." : "No registered applications were found in your accessible namespaces."}
+                  {search ? "No applications match that search." : "No registered applications or likely Ingress entrypoints were found in your accessible namespaces."}
                 </p>
               )}
             </Card>
-
-            {warnings.map(warning => <p key={warning} className="text-sm text-muted-foreground">{warning}</p>)}
-
-            {inventory.status === "error" && (
-              <p className="text-sm text-muted-foreground">Could not list cluster hosts: {inventory.message}</p>
-            )}
 
             {showAll && (
               <Card flush title={namespaces ? "Other hosts in your namespaces" : "Other hosts discovered"} meta={others.length}>

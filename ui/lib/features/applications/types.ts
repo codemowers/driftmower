@@ -1,6 +1,7 @@
 export type ArgoAppRef = { name: string; url?: string; kind?: string; resourceRef?: string }
 
 export type ApplicationEntry = {
+  source?: "oidc" | "ingress"
   key: string
   name: string
   url: string
