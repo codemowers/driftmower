@@ -100,7 +100,7 @@ function WorkloadRow({
         {entry.orphan ? (
           <span className="font-mono text-sm text-status-minor-label">Orphaned</span>
         ) : manager.kind === "standalone" ? (
-          <span className="font-mono text-sm text-muted-foreground">Standalone</span>
+          null
         ) : managerLinkable ? (
           <span
             role="link"

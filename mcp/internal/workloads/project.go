@@ -1,7 +1,11 @@
 package workloads
 
 import (
+	"encoding/json"
 	"fmt"
+	"regexp"
+
+	"github.com/codemowers/driftmower/internal/imagepolicy"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -10,6 +14,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
+
+var decisionTag = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
+var decisionRule = regexp.MustCompile(`^(Cluster)?Image(Override|UpgradePolicy)/[a-z0-9.-]*/[a-z0-9][a-z0-9.-]*$`)
 
 func appendUnique(list []string, v string) []string {
 	if v == "" {
@@ -204,8 +211,27 @@ func Project(src Source, obj any) (*Node, error) {
 		for _, ip := range o.Status.PodIPs {
 			p.IPs = append(p.IPs, ip.IP)
 		}
+		var imageDecisions []imagepolicy.Decision
+		if raw := o.Annotations[imagepolicy.Annotation]; len(raw) > 0 && len(raw) <= 64<<10 {
+			// Malformed optional evidence must not prevent inventory of the Pod.
+			if err := json.Unmarshal([]byte(raw), &imageDecisions); err != nil {
+				imageDecisions = nil
+			}
+		}
 		for _, c := range o.Spec.Containers {
 			item := PodContainer{Name: c.Name, Image: c.Image}
+			for _, decision := range imageDecisions {
+				if decision.Field != "containers" || decision.Container != c.Name || decision.Resolved != c.Image || len(decision.Original) > 512 || len(decision.Rule) > 512 {
+					continue
+				}
+				originalRepo, originalTag, pinned := imagepolicy.SplitReference(decision.Original)
+				runningRepo, _, _ := imagepolicy.SplitReference(c.Image)
+				if pinned || originalRepo != runningRepo || !decisionTag.MatchString(originalTag) || !decisionRule.MatchString(decision.Rule) {
+					continue
+				}
+				item.OriginalImage, item.ImageRule = decision.Original, decision.Rule
+				break
+			}
 			for _, s := range o.Status.ContainerStatuses {
 				if s.Name == c.Name {
 					item.ImageID = s.ImageID

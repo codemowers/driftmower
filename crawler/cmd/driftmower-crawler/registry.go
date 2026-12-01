@@ -11,11 +11,13 @@ import (
 
 	"github.com/codemowers/driftmower/crawler/internal/authz"
 	"github.com/codemowers/driftmower/internal/crawler"
+	"github.com/codemowers/driftmower/internal/imagepolicy"
 	"github.com/codemowers/driftmower/internal/registry"
 	"github.com/prometheus/client_golang/prometheus"
 	promcollectors "github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -62,6 +64,16 @@ func runRegistry(ctx context.Context) error {
 		return id.User, nil
 	}}
 	scraper := &registry.Scraper{Client: &registry.Client{HTTP: crawler.PublicHTTPClient(), Status: status, CredentialsFile: os.Getenv("REGISTRY_CREDENTIALS_FILE"), GitHubTokenFile: os.Getenv("GHCR_TOKEN_FILE"), GitHubUsername: os.Getenv("GHCR_USERNAME")}, Store: store, ConfigFile: configFile, Log: slog.Default()}
+	api.Client = scraper.Client
+	if os.Getenv("IMAGE_POLICIES_ENABLED") == "true" {
+		client, err := dynamic.NewForConfig(cfg)
+		if err != nil {
+			return err
+		}
+		policies := &imagepolicy.Controller{Dynamic: client}
+		scraper.AdditionalRepositories = policies.Repositories
+		scraper.AfterScrape = policies.AfterScrape
+	}
 	collectors := prometheus.NewRegistry()
 	collectors.MustRegister(status, store, promcollectors.NewGoCollector(), promcollectors.NewProcessCollector(promcollectors.ProcessCollectorOpts{}))
 	metrics := http.NewServeMux()

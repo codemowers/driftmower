@@ -1,0 +1,155 @@
+{{- if and .Values.imagePolicies.admission.enabled (.Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy") }}
+{{- range $kind := list "ImageOverride" "ClusterImageOverride" "ImageUpgradePolicy" "ClusterImageUpgradePolicy" }}
+{{- $override := hasSuffix "ImageOverride" $kind }}
+{{- $name := printf "driftmower-%s" (regexReplaceAll "([a-z])([A-Z])" $kind "${1}-${2}" | lower) }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+  annotations:
+    {{- if $override }}
+    kubernetes.io/description: >-
+      Rewrites the tag of matching container images when a Pod is created, as
+      configured by {{ $kind }}.codemowers.io rules{{ if not (hasPrefix "Cluster" $kind) }} in the Pod's namespace{{ end }}.
+      Only the tag changes; the repository, declared manifest and digest-pinned
+      images are left unchanged. Rules match an exact tag, or a semver prefix
+      and/or an anchored regular expression, of a fully qualified repository,
+      optionally limited to an owning controller. The original and resolved images are recorded in the
+      driftmower.codemowers.io/image-decisions annotation. A failure never
+      blocks the Pod.
+    {{- else }}
+    kubernetes.io/description: >-
+      Gives matching containers the release selected by
+      {{ $kind }}.codemowers.io rules{{ if not (hasPrefix "Cluster" $kind) }} in the Pod's namespace{{ end }} when a Pod
+      is created: the declared tag is replaced by the selected tag and pinned to
+      its recorded digest. The repository and declared manifest are unchanged,
+      and digest-pinned images are left alone. Only selections recorded for the
+      rule's current generation apply. The original and resolved images are
+      recorded in the driftmower.codemowers.io/image-decisions annotation. A
+      failure never blocks the Pod.
+    {{- end }}
+spec:
+  # A rewrite is a fix, not a gate: an unavailable policy never blocks Pods.
+  failurePolicy: Ignore
+  reinvocationPolicy: IfNeeded
+  paramKind:
+    apiVersion: codemowers.io/v1alpha1
+    kind: {{ $kind }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  {{- if not $override }}
+  matchConditions:
+    # Selections recorded for an older spec are not applied.
+    - name: current-selection
+      expression: params.?status.?observedGeneration.orValue(0) == params.metadata.generation
+  {{- end }}
+  variables:
+    - name: decided
+      expression: object.metadata.?annotations[?'driftmower.codemowers.io/image-decisions'].orValue('')
+    # Deployment Pods are owned by a ReplicaSet named after the Deployment and
+    # the Pod's pod-template-hash; other controllers own their Pods directly.
+    - name: owned
+      expression: >-
+        !has(params.spec.match.owner) ||
+        object.metadata.?ownerReferences.orValue([]).exists(o, o.?controller.orValue(false) && (
+          (params.spec.match.owner.apiVersion == 'apps/v1' && params.spec.match.owner.kind == 'Deployment' &&
+            o.apiVersion == 'apps/v1' && o.kind == 'ReplicaSet' &&
+            o.name == params.spec.match.owner.name + '-' + object.metadata.?labels[?'pod-template-hash'].orValue('')) ||
+          (o.apiVersion == params.spec.match.owner.apiVersion && o.kind == params.spec.match.owner.kind &&
+            o.name == params.spec.match.owner.name)))
+    # [field, container, image]: unpinned containers without a recorded decision.
+    - name: refs
+      expression: >-
+        (object.spec.containers.map(c, ['containers', string(c.name), string(c.image)]) +
+          object.spec.?initContainers.orValue([]).map(c, ['initContainers', string(c.name), string(c.image)]))
+        .filter(r, !r[2].contains('@') && !variables.decided.contains('"container":"' + r[1] + '"'))
+    # + [reference without tag, tag]; a registry port is not a tag separator.
+    - name: split
+      expression: >-
+        variables.refs.map(r, r + (string(r[2]).lastIndexOf(':') > string(r[2]).lastIndexOf('/')
+          ? [string(r[2]).substring(0, string(r[2]).lastIndexOf(':')), string(r[2]).substring(string(r[2]).lastIndexOf(':') + 1)]
+          : [string(r[2]), 'latest']))
+    # + registry-qualified repository.
+    - name: qualified
+      expression: >-
+        variables.split.map(r, r + [string(r[3]).contains('/') && (string(r[3]).split('/')[0].contains('.') || string(r[3]).split('/')[0].contains(':') || string(r[3]).split('/')[0] == 'localhost')
+          ? string(r[3]).replace('index.docker.io/', 'docker.io/', 1) : 'docker.io/' + string(r[3])])
+    # + canonical repository: official Docker Hub images gain library/.
+    - name: canonical
+      expression: >-
+        variables.qualified.map(r, r + [string(r[5]).startsWith('docker.io/') && size(string(r[5]).split('/')) == 2
+          ? 'docker.io/library/' + string(r[5]).substring(10) : string(r[5])])
+    {{- if $override }}
+    # The semver matcher as an anchored regex, as the scraper expands it: 3
+    # matches 3, 3.1 and 3.1.4, optionally v-prefixed and with a flavor suffix
+    # such as -alpine; * matches any numeric version.
+    - name: semver
+      expression: >-
+        !has(params.spec.match.tag.semver) ? '' :
+        (params.spec.match.tag.semver == '*' ? '^v?(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){0,2}' :
+          '^v?' + params.spec.match.tag.semver.replace('.', '\\.') + '(?:\\.(?:0|[1-9][0-9]*)){0,' +
+          string(3 - size(params.spec.match.tag.semver.split('.'))) + '}') +
+        '(?:-[A-Za-z][A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)*)?$'
+    {{- end }}
+    # + resolved image, keeping the reference's own spelling of the repository.
+    - name: matched
+      {{- if $override }}
+      expression: >-
+        variables.canonical.filter(r, r[6] == params.spec.match.repository && (
+          has(params.spec.match.tag.exact) ? r[4] == params.spec.match.tag.exact :
+          (!has(params.spec.match.tag.semver) || (string(r[4]).matches(variables.semver) &&
+            !string(r[4]).matches('(?i)-(?:alpha|beta|rc|pre|preview|dev|snapshot|nightly|canary|next|edge)(?:[0-9.-]|$)'))) &&
+          (!has(params.spec.match.tag.regex) || string(r[4]).matches(params.spec.match.tag.regex))))
+        .map(r, r + [string(r[3]) + ':' + params.spec.replacement.tag])
+      {{- else }}
+      expression: >-
+        variables.canonical.filter(r, r[6] == params.spec.match.repository &&
+          string(r[4]) in params.?status.?resolutions.orValue({}))
+        .map(r, r + [string(r[3]) + ':' + params.status.resolutions[string(r[4])].tag + '@' + params.status.resolutions[string(r[4])].digest])
+      {{- end }}
+    - name: rule
+      expression: "'{{ $kind }}/' + params.metadata.?namespace.orValue('') + '/' + params.metadata.name"
+    - name: records
+      expression: >-
+        variables.matched.map(r, '{"container":"' + string(r[1]) + '","field":"' + string(r[0]) + '","original":"' + string(r[2]) +
+          '","resolved":"' + string(r[7]) + '","rule":"' + variables.rule + '"}').join(',')
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          !variables.owned || size(variables.matched) == 0 ? Object{} : Object{
+            metadata: Object.metadata{annotations: {'driftmower.codemowers.io/image-decisions':
+              variables.decided.startsWith('[') && variables.decided.endsWith(']') && size(variables.decided) > 2
+                ? variables.decided.substring(0, size(variables.decided) - 1) + ',' + variables.records + ']'
+                : '[' + variables.records + ']'}},
+            spec: Object.spec{
+              ?containers: variables.matched.exists(r, r[0] == 'containers')
+                ? optional.of(variables.matched.filter(r, r[0] == 'containers').map(r, Object.spec.containers{name: string(r[1]), image: string(r[7])}))
+                : optional.none(),
+              ?initContainers: variables.matched.exists(r, r[0] == 'initContainers')
+                ? optional.of(variables.matched.filter(r, r[0] == 'initContainers').map(r, Object.spec.initContainers{name: string(r[1]), image: string(r[7])}))
+                : optional.none()
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+spec:
+  policyName: {{ $name }}
+  paramRef:
+    # Every rule; for namespaced rules, those of the Pod's namespace.
+    selector: {}
+    parameterNotFoundAction: Allow
+{{- end }}
+{{- end }}

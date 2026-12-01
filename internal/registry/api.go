@@ -5,16 +5,18 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"github.com/codemowers/driftmower/internal/httpcache"
 	"io"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/codemowers/driftmower/internal/httpcache"
 )
 
 type API struct {
+	Client       *Client
 	Store        *Store
 	Authenticate func(context.Context, string) (string, error)
 	Allowed      []string
@@ -27,6 +29,34 @@ func (a *API) Handler() http.Handler {
 		httpcache.JSON(w, r, value)
 	}
 	mux := http.NewServeMux()
+	// Used for explicit emergency overrides, not policy selection. Verify the
+	// actual registry tag instead of assuming Git release spelling matches it.
+	mux.HandleFunc("POST /v1/verify-tag", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Repository string `json:"repository"`
+			Tag        string `json:"tag"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || !repositoryPattern.MatchString(input.Repository) || !tagReferencePattern.MatchString(input.Tag) {
+			http.Error(w, "expected a fully qualified repository and literal tag", 400)
+			return
+		}
+		if a.Client == nil {
+			http.Error(w, "registry verification unavailable", 503)
+			return
+		}
+		body, digest, err := a.Client.Fetch(r.Context(), input.Repository, "manifests", input.Tag)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		var manifest manifest
+		if json.Unmarshal(body, &manifest) != nil || manifest.SchemaVersion != 2 || (manifest.Config.Digest == "" && len(manifest.Manifests) == 0) {
+			http.Error(w, "tag does not resolve to an OCI image", 422)
+			return
+		}
+		writeJSON(w, r, map[string]string{"tag": input.Tag, "digest": digest})
+	})
 	mux.HandleFunc("GET /v1/repositories", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"repositories": a.Store.Summaries(), "observedAt": a.Store.UpdatedAt()}
 		if a.Status != nil {

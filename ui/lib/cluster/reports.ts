@@ -71,6 +71,7 @@ export type ImageUsage = {
   containerName: string
   image: string
   originalImage: string
+  imageRule?: string
   imageId: string
   controllerKind: string
   controllerName: string

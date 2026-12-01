@@ -17,6 +17,18 @@ trustedCA:
 # operator.priorityClassName independently.
 priorityClassName: ""
 
+# ImageUpgradePolicy evaluation: the registry scraper records eligible tags in
+# policy status, and image rewrite admission gives new Pods the selected tag.
+# Driftmower never changes workloads: a rollout restart by a person, Argo CD or
+# the caller-authorized restart_workload tool recreates Pods with that tag.
+imagePolicies:
+  enabled: true
+  # Native MutatingAdmissionPolicies that rewrite matching Pod image tags from
+  # ImageOverride and ImageUpgradePolicy rules. Rendered only where the API
+  # server serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy.
+  admission:
+    enabled: true
+
 # Independent registry metadata catalog, using the crawler image's registry mode.
 registryScraper:
   enabled: true

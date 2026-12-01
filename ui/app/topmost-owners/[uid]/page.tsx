@@ -9,7 +9,9 @@ import { classifyPod } from "@/lib/cluster/styles/pod-status-style"
 import { driftStats } from "@/lib/cluster/drift-stats"
 import { useContextHref } from "@/lib/hooks/use-context-href"
 import { workloadMetricQueries } from "@/lib/features/prometheus/workload-metrics"
-import ResourceHeader, { type Chip } from "@/app/components/resource-header"
+import ResourceHeader from "@/app/components/resource-header"
+import ImageUpgradeActions from "@/app/components/image-upgrade-actions"
+import { patchUpgrades } from "@/lib/kubernetes/image-upgrade"
 import PrometheusResourceUsageCard from "@/app/components/prometheus-resource-usage-card"
 import WorkloadStats from "./components/workload-stats"
 import DetailLayout from "@/app/components/layout/detail-layout"
@@ -31,7 +33,7 @@ import { useWorkloadMetrics } from "./hooks/use-workload-metrics"
 import PageLoading from "@/app/components/page-loading"
 import OrphanBucket from "./components/orphan-bucket"
 
-const RESTARTABLE_KINDS = new Set(["Deployment", "StatefulSet"])
+const RESTARTABLE_KINDS = new Set(["Deployment", "StatefulSet", "DaemonSet"])
 
 // Orphan buckets have UIDs "namespace:<name>"; every other UID is a workload root.
 export default function WorkloadPage() {
@@ -84,9 +86,6 @@ function WorkloadDetailPage() {
   const { staleRepoCount, distinctRepoCount } = driftStats(usages)
 
   const resourceIssues = root?.issues ?? aggregateIssues(livePods)
-  const issueCount = data.issues.filter(i =>
-    usages.some(u => u.image.includes(i.image))
-  ).length
 
   const finished = new Set(ownedPods.filter(p => !livePods.includes(p)).map(p => p.name))
   const running = usages.filter(u => !finished.has(u.podName))
@@ -104,13 +103,11 @@ function WorkloadDetailPage() {
   const isArgo = !isHelm && !!argoApp
   const liveWorkloadUid = root?.uid ?? uid
   const restartTarget: RestartTarget | null =
-    restartEnabled && root && !root.ownerUID && root.apiVersion && RESTARTABLE_KINDS.has(root.kind)
+    root && !root.ownerUID && root.apiVersion && RESTARTABLE_KINDS.has(root.kind)
       ? { kind: root.kind, apiVersion: root.apiVersion, namespace: root.namespace, name: root.name, uid: root.uid, managerKind: root.argoApp ? "argo" : "standalone" }
       : null
   const containerLabel = totalContainers === 1 ? "1 container" : `${totalContainers} containers`
   const podLabel = totalPods === 1 ? "1 pod" : `${totalPods} pods`
-  const headerChips: Chip[] = [{ label: kind, tone: "brand" }]
-  if (!isHelm && !isArgo) headerChips.push({ label: "standalone", tone: "muted" })
 
   return (
     <div className="min-h-full flex flex-col items-center">
@@ -125,9 +122,7 @@ function WorkloadDetailPage() {
             { label: `Namespace ${namespace}`, href: linkTo(`/namespaces/${encodeURIComponent(namespace)}`) },
             { label: `${kindLabel} ${name}` },
           ]}
-          chips={headerChips}
-          issueCount={issueCount + resourceIssues.length}
-          subtitle={`${namespace} · ${containerLabel} · ${podLabel}`}
+          subtitle={`${containerLabel} · ${podLabel}`}
         />
         <WorkloadNav uid={uid} namespace={namespace} podNames={podNames} />
 
@@ -162,7 +157,9 @@ function WorkloadDetailPage() {
               qosBreakdown={workloadMetrics?.qosBreakdown}
               vertical
             />
-            {restartTarget && <RestartTile target={restartTarget} restartedAt={root?.restartedAt ?? null} pods={livePods} />}
+            {restartTarget && (restartEnabled || patchUpgrades(running, "major", data?.report.availableTagsMap).length > 0) && <RestartTile target={restartTarget} restartedAt={root?.restartedAt ?? null} pods={livePods} canRestart={restartEnabled}>
+              <ImageUpgradeActions usages={running} owner={restartTarget} />
+            </RestartTile>}
           </>}
         />
       </Page>

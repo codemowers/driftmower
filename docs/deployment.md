@@ -134,8 +134,23 @@ crawler:
 Use a real endoflife.date product slug. Rules can set an explicit `cycle`, or
 `disabled: true` to suppress a match. A rule with only `label`, `category` and
 `tags` classifies a package without inventing upstream lifecycle data or a link.
-Unconfigured packages use endoflife.date's own exact PURL identifiers; ambiguous
-matches and unavailable version comparisons remain unknown.
+Unconfigured packages prefer endoflife.date's own exact PURL identifiers. Known
+split runtime/library packages (Python/libpython, Node/libnode, Ruby/libruby,
+Perl/libperl, PHP core packages, OpenSSL libraries, SQLite, PostgreSQL/libpq and
+Go) also map through bundled anchored package-family rules. Otherwise an
+unambiguous OS package name in the upstream catalog can match another distro's
+PURL. These fallbacks apply only to deb, rpm, apk, alpm and ebuild packages;
+language ecosystem packages never inherit a similarly named runtime's policy.
+
+Distro-aware matching removes numeric epochs, Debian/RPM/Arch packaging
+revisions, Alpine/Gentoo `-rN` revisions and Debian `+dfsg`/`+ds` repacking
+suffixes. Recognized stable OpenSSL letter releases are supported. Prereleases,
+unknown upstream suffixes, conflicting versions embedded in package names and
+ambiguous product identities remain unknown. Explicit configured mappings and
+disabled rules take precedence over these fallbacks. Matches expose the
+normalized `upstreamVersion` separately; original package versions and PURLs
+are preserved. Dates remain upstream facts and do not describe a distribution's
+security backports or support contract.
 
 `driftmower_crawler_download_bytes{category,hostname,encoding}` measures upstream
 body bytes before decompression. Encoding is `gzip`, `identity` or `other`;
@@ -209,10 +224,17 @@ MCP_URL=http://127.0.0.1:3000/mcp KUBECTL_CONTEXT=<context> \
   ASSET_DIR=ui/static/out go run ./desktop
 ```
 
-Skaffold maps `MCP_AUTH_MODE`, `MCP_INGRESS_ENABLED` and `MCP_PUBLIC_URL` to the
-matching Helm values. Keep cluster-specific choices in local `skaffold.env.*`.
+Skaffold takes optional cluster settings from `DRIFTMOWER_VALUES_FILE`, pointing
+at an ignored Helm values file under `chart/cluster-values/`. Without that
+variable it uses chart defaults. Configure auth mode, ingress, component enablement
+and scanner settings through their normal Helm keys, rather than duplicate
+Skaffold environment defaults. `skaffold.env` selects the local values file.
+Image references and the selected kubectl context remain supplied by Skaffold.
 
 ## Per-cluster components
+
+See [image overrides and upgrade policies](image-policies.md) for admission
+rewrites, scraper-evaluated release selection and quarantine periods.
 
 Crawler and registry scraper instances are private to each cluster. Their HTTP
 APIs use projected ServiceAccount credentials; browsers and agents reach them
@@ -223,9 +245,8 @@ Secret to each destination. There are no shared public catalog endpoints.
 
 `operator.trivy.strategy` defaults to `operatorNamespace`, scanning cached images
 from the release namespace. Configure `operator.trivy.strategy=workloadNamespace`
-when scans require a consuming Pod's namespace-local pull references
-(`SCAN_STRATEGY=workloadNamespace` with Skaffold). Set
-`operator.trivy.cpuRequest` (`SCAN_CPU_REQUEST` with Skaffold) for the target
+when scans require a consuming Pod's namespace-local pull references. Set
+`operator.trivy.cpuRequest` for the target
 cluster; the default is `100m`, with no CPU limit. Keep cluster-specific
 overrides in ignored local files under `chart/cluster-values/`.
 

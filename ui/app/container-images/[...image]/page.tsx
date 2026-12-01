@@ -24,7 +24,7 @@ import { useImageAnalysis } from "@/lib/features/image-analysis"
 import ImageAnalysisCard from "@/app/components/image/image-analysis"
 import ImageSbom from "@/app/components/image/image-sbom"
 import ElfInterpreterMap from "@/app/components/image/elf-interpreter-map"
-import { ArtifactNav } from "@/app/components/layout/resource-navs"
+import { ArtifactNav, ImageNav } from "@/app/components/layout/resource-navs"
 import VulnerabilitiesCard from "@/app/components/findings/vulnerabilities-card"
 import ImageTagStats from "@/app/components/image/image-tag-stats"
 import { artifactTitle, containerImageHref, digestCrumb, integrityStyle, parseContainerImagePath } from "@/lib/utils/image-artifacts"
@@ -32,7 +32,8 @@ import ImageStats from "./components/image-stats"
 import DeployedByCard from "./components/deployed-by-card"
 import TagHistoryCard from "./components/tag-history-card"
 import VersionsTable from "./components/versions-table"
-import { imageDetail, tagResolution, type ImageDetail, type ImageVersion } from "../utils/image-entries"
+import { artifactKey, imageDetail, imageUsagesForKey, tagResolution, type ImageDetail, type ImageVersion } from "../utils/image-entries"
+import ImageUpgradePolicy from "@/app/components/image-upgrade-policy"
 import PageLoading from "@/app/components/page-loading"
 
 export default function ContainerImageDetailPage() {
@@ -140,7 +141,7 @@ function ContainerImageDetailContent() {
     : undefined
 
   // Artifact subpages share the artifact's header and navigation.
-  const ARTIFACT_SUBPAGES: Record<string, { label: string; icon: typeof ICONS.sbom }> = { sbom: { label: "SBOM", icon: ICONS.sbom }, "base-image": { label: "Base image", icon: ICONS.baseImages }, "elf-interpreters": { label: "ELF interpreters", icon: ICONS.containerImages } }
+  const ARTIFACT_SUBPAGES: Record<string, { label: string; icon: typeof ICONS.sbom }> = { sbom: { label: "SBOM", icon: ICONS.sbom }, "base-image": { label: "Base image", icon: ICONS.baseImages }, "elf-interpreters": { label: "ELF interpreters", icon: ICONS.containerImages }, "upgrade-policy": { label: "Upgrade policy", icon: ICONS.containerImages } }
   const artifactSubpage = subpage ? ARTIFACT_SUBPAGES[subpage] : undefined
   if (selected && artifactSubpage && selected.digest) {
     const artifactHref = linkTo(containerImageHref(detail.key, selected.artifactKey))
@@ -162,8 +163,31 @@ function ContainerImageDetailContent() {
           <ArtifactNav image={detail.key} artifact={selected.artifactKey} />
           {subpage === "sbom"
             ? <ImageSbom digest={selected.digest} />
+            : subpage === "upgrade-policy" ? <ImageUpgradePolicy key={selected.artifactKey} repository={detail.key} usages={imageUsagesForKey(data, detail.key, scope).filter(usage => artifactKey(usage) === selected.artifactKey)} />
             : subpage === "elf-interpreters" ? <ElfInterpreterMap key={selected.digest} digest={selected.digest} />
             : <BaseImageHierarchy images={selected.usage.imageInfo.platforms ?? []} targetLabel={`${detail.key}@${selected.digest}`} />}
+        </Page>
+      </div>
+    )
+  }
+
+  if (!selectedKey && subpage === "upgrade-policy") {
+    return (
+      <div className="min-h-full flex flex-col items-center">
+        <Page>
+          <ResourceHeader
+            icon={ICONS.containerImages}
+            iconAriaLabel="Upgrade policy"
+            title="Upgrade policy"
+            breadcrumbs={[
+              { label: "Container Images", href: linkTo("/container-images", { drop: ["focus"] }) },
+              { label: `Image ${detail.key}`, href: linkTo(containerImageHref(detail.key), { drop: ["focus"] }) },
+              { label: "Upgrade policy" },
+            ]}
+            subtitle="Release tags selected by the registry scraper and applied when Pods are created"
+          />
+          <ImageNav image={detail.key} />
+          <ImageUpgradePolicy key={detail.key} repository={detail.key} usages={imageUsagesForKey(data, detail.key, scope)} />
         </Page>
       </div>
     )
@@ -221,6 +245,7 @@ function ContainerImageDetailContent() {
           }
         />
 
+        <ImageNav image={detail.key} />
         <ImageStats detail={detail} />
 
 

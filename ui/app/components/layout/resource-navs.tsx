@@ -46,5 +46,14 @@ export function ArtifactNav({ image, artifact }: { image: string; artifact: stri
     { label: "SBOM", href: linkTo(containerImageHref(image, artifact, "sbom")) },
     { label: "ELF interpreters", href: linkTo(containerImageHref(image, artifact, "elf-interpreters")) },
     { label: "Base image", href: linkTo(containerImageHref(image, artifact, "base-image")) },
+    { label: "Upgrade policy", href: linkTo(containerImageHref(image, artifact, "upgrade-policy")) },
+  ]} />
+}
+
+export function ImageNav({ image }: { image: string }) {
+  const { linkTo } = useContextHref()
+  return <SubpageNav items={[
+    { label: "Overview", href: linkTo(containerImageHref(image)) },
+    { label: "Upgrade policy", href: linkTo(containerImageHref(image, undefined, "upgrade-policy")) },
   ]} />
 }

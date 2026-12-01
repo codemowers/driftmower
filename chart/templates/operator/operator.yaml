@@ -22,7 +22,7 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-scanner
+  name: driftmower-scanner
 rules:
   - apiGroups: [codemowers.io]
     resources: [containerimages]
@@ -73,11 +73,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-scanner
+  name: driftmower-scanner
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-scanner
+  name: driftmower-scanner
 subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-operator

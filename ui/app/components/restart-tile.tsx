@@ -1,36 +1,18 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import type { ReactNode } from "react"
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { ClusterResource } from "@/lib/cluster/cluster-state"
 import Card from "@/app/components/layout/card"
 import { callTool } from "@/browser/connection"
+import { relativeTimeFromNow } from "@/lib/utils/format-time"
 
 export type RestartTarget = { namespace: string; kind: string; apiVersion: string; name: string; uid: string; managerKind: "argo" | "standalone" }
 
-type Props = { target: RestartTarget; restartedAt: string | null; pods: ClusterResource[] }
-
-const MINUTE_MS = 60 * 1000
-const HOUR_MS = 60 * MINUTE_MS
-const DAY_MS = 24 * HOUR_MS
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
-
-const AGE_UNITS: [number, (n: number) => string][] = [
-  [365 * DAY_MS, n => plural(n, "year")],
-  [30 * DAY_MS, n => plural(n, "month")],
-  [DAY_MS, n => plural(n, "day")],
-  [HOUR_MS, n => `${n}h`],
-  [MINUTE_MS, n => `${n} min`],
-]
-
-function restartAge(iso: string): string {
-  const elapsed = Date.now() - Date.parse(iso)
-  const unit = AGE_UNITS.find(([ms]) => elapsed >= ms)
-  return unit ? `${unit[1](Math.round(elapsed / unit[0]))} ago` : "just now"
-}
+type Props = { target: RestartTarget; restartedAt: string | null; pods: ClusterResource[]; children?: ReactNode; canRestart?: boolean }
 
 function rolledOut(pods: ClusterResource[], since: string): boolean {
   return pods.length > 0 && pods.every(pod => pod.podStatus?.ready && (pod.createdAt ?? "") >= since)
@@ -72,7 +54,7 @@ function ConfirmDialog({ target, onCancel, onConfirm }: { target: RestartTarget;
   )
 }
 
-export default function RestartTile({ target, restartedAt, pods }: Props) {
+export default function RestartTile({ target, restartedAt, pods, children, canRestart = true }: Props) {
   const [confirming, setConfirming] = useState(false)
   const [requestedAt, setRequestedAt] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -107,19 +89,22 @@ export default function RestartTile({ target, restartedAt, pods }: Props) {
         : <RotateCcw className="size-5.5 text-brand-icon" aria-hidden />}
       <span className="text-xs font-medium text-foreground">{restarting ? "Restarting" : error ? "Failed" : "Restart"}</span>
       {!restarting && !error && restartedAt && (
-        <span className="font-mono text-[10px] text-muted-foreground">{restartAge(restartedAt)}</span>
+        <span className="font-mono text-[10px] text-muted-foreground">{relativeTimeFromNow(restartedAt)}</span>
       )}
     </button>
   )
 
   return (
     <Card title="Actions">
-      {error ? (
+      <div className="flex flex-wrap items-center gap-2">
+      {canRestart && (error ? (
         <Tooltip>
           <TooltipTrigger asChild>{tile}</TooltipTrigger>
           <TooltipContent className="max-w-xs break-words">Restart failed: {error}</TooltipContent>
         </Tooltip>
-      ) : tile}
+      ) : tile)}
+      {children}
+      </div>
       {confirming && <ConfirmDialog target={target} onCancel={() => setConfirming(false)} onConfirm={() => void restart()} />}
     </Card>
   )

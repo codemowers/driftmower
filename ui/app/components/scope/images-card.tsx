@@ -48,6 +48,7 @@ export default function ImagesCard({ usages, livenessProbes = [], showWorkload =
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   {showWorkload && u.workloadRootInfo && <span className="w-full truncate text-xs text-muted-foreground">{u.workloadRootInfo.name}</span>}
                   <span className="truncate font-mono text-sm font-medium">{u.containerName}</span>
+                  {u.imageRule && <span className="w-full truncate font-mono text-xs text-muted-foreground" title={u.imageRule}>Declared {u.originalImage}</span>}
                   {count > 1 && <span className="shrink-0 rounded bg-gray-100 px-1 text-xs text-muted-foreground">×{count}</span>}
                   {livenessProbes.filter(p => p.container === u.containerName).map(probe => (
                     <Tooltip key={probe.check}>

@@ -71,16 +71,24 @@ type Image struct {
 }
 
 type Repository struct {
-	Repository      string               `json:"repository"`
-	TagPattern      string               `json:"tagPattern"`
-	CheckedAt       time.Time            `json:"checkedAt,omitzero"`
-	NextCrawl       time.Time            `json:"nextCrawl,omitzero"`
-	ListedTags      int                  `json:"listedTags"`
-	MatchedTags     int                  `json:"matchedTags"`
-	Errors          []string             `json:"errors,omitempty"`
-	Images          []Image              `json:"images"`
-	UnsupportedTags map[string]string    `json:"unsupportedTags,omitempty"`
-	TagCheckedAt    map[string]time.Time `json:"tagCheckedAt,omitempty"`
+	// Root manifest/index identity and its first observation, independent of
+	// platform-child digests and untrusted image build timestamps.
+	TagObservations map[string]TagObservation `json:"tagObservations,omitempty"`
+	Repository      string                    `json:"repository"`
+	TagPattern      string                    `json:"tagPattern"`
+	CheckedAt       time.Time                 `json:"checkedAt,omitzero"`
+	NextCrawl       time.Time                 `json:"nextCrawl,omitzero"`
+	ListedTags      int                       `json:"listedTags"`
+	MatchedTags     int                       `json:"matchedTags"`
+	Errors          []string                  `json:"errors,omitempty"`
+	Images          []Image                   `json:"images"`
+	UnsupportedTags map[string]string         `json:"unsupportedTags,omitempty"`
+	TagCheckedAt    map[string]time.Time      `json:"tagCheckedAt,omitempty"`
+}
+
+type TagObservation struct {
+	Digest          string    `json:"digest"`
+	FirstObservedAt time.Time `json:"firstObservedAt"`
 }
 
 type RepositorySummary struct {
@@ -97,7 +105,10 @@ type RepositorySummary struct {
 
 type RepositoryDetail struct {
 	RepositorySummary
-	Images []Image `json:"images"`
+	// First observation of each tag's current root digest: release age for
+	// upgrade policy quarantine, never image build time.
+	TagObservations map[string]TagObservation `json:"tagObservations,omitempty"`
+	Images          []Image                   `json:"images"`
 }
 
 // Target has the same platform and ordered-layer fields as a scraped Image.

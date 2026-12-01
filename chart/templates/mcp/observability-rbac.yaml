@@ -11,7 +11,7 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Values.mcp.rbac.clusterRoleName | default (printf "%s-%s-observability" .Release.Namespace .Release.Name) | quote }}
+  name: {{ .Values.mcp.rbac.clusterRoleName | default "driftmower-observability" | quote }}
 rules:
   - apiGroups: ['']
     resources: [namespaces]
@@ -163,11 +163,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Values.mcp.rbac.clusterRoleName | default (printf "%s-%s-observability" .Release.Namespace .Release.Name) | quote }}
+  name: {{ .Values.mcp.rbac.clusterRoleName | default "driftmower-observability" | quote }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Values.mcp.rbac.clusterRoleName | default (printf "%s-%s-observability" .Release.Namespace .Release.Name) | quote }}
+  name: {{ .Values.mcp.rbac.clusterRoleName | default "driftmower-observability" | quote }}
 subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-mcp

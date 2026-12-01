@@ -63,7 +63,7 @@ function present(value: string | null | undefined): value is string {
   return Boolean(value)
 }
 
-function artifactKey(usage: ImageUsage): string {
+export function artifactKey(usage: ImageUsage): string {
   return usage.imageInfo.digest || usage.imageId || usage.image
 }
 
@@ -229,7 +229,7 @@ export function tagResolution(data: Report | null, key: string): TagResolution |
   }
 }
 
-function imageUsagesForKey(data: Report | null, key: string, scopeNamespaces: Set<string> | null): ImageUsage[] {
+export function imageUsagesForKey(data: Report | null, key: string, scopeNamespaces: Set<string> | null): ImageUsage[] {
   if (!data) return []
   return groupUsagesByRepo(data, scopeNamespaces).get(key) ?? []
 }

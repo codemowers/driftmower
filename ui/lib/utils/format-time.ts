@@ -1,26 +1,47 @@
-const RTF = new Intl.RelativeTimeFormat("en", { numeric: "auto" })
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
 
-const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-  ["year",   365 * 24 * 60 * 60 * 1000],
-  ["month",   30 * 24 * 60 * 60 * 1000],
-  ["week",     7 * 24 * 60 * 60 * 1000],
-  ["day",          24 * 60 * 60 * 1000],
-  ["hour",              60 * 60 * 1000],
-  ["minute",                 60 * 1000],
+// Largest unit first; each age shows its unit and the next lower one.
+const AGE_UNITS: Array<[string, number]> = [
+  ["year", 365 * DAY_MS],
+  ["month", 30 * DAY_MS],
+  ["day", DAY_MS],
+  ["hour", HOUR_MS],
+  ["minute", MINUTE_MS],
 ]
 
-export function relativeTimeFromNow(iso: string): string {
+const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`
+
+// "1 month 10 days ago", "3 hours 5 minutes ago", "in 2 days 4 hours": the
+// largest whole unit, plus the remainder in the next lower unit while the
+// largest count is small enough for it to matter ("15 days ago", not hours).
+export function relativeTimeFromNow(iso: string, now = Date.now()): string {
   const t = Date.parse(iso)
   if (Number.isNaN(t)) return iso
-  const diffMs = t - Date.now()
+  const diffMs = t - now
   const absMs = Math.abs(diffMs)
-  for (const [unit, ms] of UNITS) {
-    if (absMs >= ms) {
-      return RTF.format(Math.round(diffMs / ms), unit)
-    }
+  const index = AGE_UNITS.findIndex(([, ms]) => absMs >= ms)
+  if (index < 0) return diffMs > 0 ? "in less than a minute" : "just now"
+  const [unit, ms] = AGE_UNITS[index]
+  const whole = Math.floor(absMs / ms)
+  let text = count(whole, unit)
+  const lower = AGE_UNITS[index + 1]
+  if (lower && whole < 10) {
+    const rest = Math.floor((absMs - whole * ms) / lower[1])
+    if (rest > 0) text += ` ${count(rest, lower[0])}`
   }
-  return RTF.format(Math.round(diffMs / 1000), "second")
+  return diffMs > 0 ? `in ${text}` : `${text} ago`
 }
+
+const UNITS: Array<[string, number]> = [
+  ["year", 365 * DAY_MS],
+  ["month", 30 * DAY_MS],
+  ["week", 7 * DAY_MS],
+  ["day", DAY_MS],
+  ["hour", HOUR_MS],
+  ["minute", MINUTE_MS],
+]
 
 // Bare duration since a past timestamp: "4 weeks", "3 months".
 export function durationFromNow(iso: string): string {

@@ -31,14 +31,21 @@ export function imagePath(key: string): string {
 
 // A lone "-" is never a valid OCI repository path component, so it separates
 // the image name from its artifact and subpage: <image>/-/<artifact>[/sbom].
-export function containerImageHref(key: string, artifact?: string, subpage?: "sbom" | "base-image" | "elf-interpreters"): string {
+export type ImageSubpage = "upgrade-policy"
+export type ArtifactSubpage = "sbom" | "base-image" | "elf-interpreters" | ImageSubpage
+
+// Artifacts follow `-`; image-level subpages follow `~`. Neither is a valid
+// repository path component.
+export function containerImageHref(key: string, artifact?: string, subpage?: ArtifactSubpage): string {
   const base = `/container-images/${imagePath(key)}`
-  if (!artifact) return base
+  if (!artifact) return subpage ? `${base}/~/${subpage}` : base
   return `${base}/-/${encodeURIComponent(artifact).replace(/%3A/gi, ":")}${subpage ? `/${subpage}` : ""}`
 }
 
 export function parseContainerImagePath(segments: string[]): { key: string; artifact?: string; subpage?: string } {
   const decoded = segments.map(decodeURIComponent).filter(Boolean)
+  const imageSplit = decoded.indexOf("~")
+  if (imageSplit >= 0) return { key: decoded.slice(0, imageSplit).join("/"), subpage: decoded[imageSplit + 1] }
   const split = decoded.indexOf("-")
   if (split < 0) return { key: decoded.join("/") }
   return { key: decoded.slice(0, split).join("/"), artifact: decoded[split + 1], subpage: decoded[split + 2] }

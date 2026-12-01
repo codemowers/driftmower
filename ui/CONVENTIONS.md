@@ -60,6 +60,26 @@ MCP. Keep each view to about ten MCP calls, without pagination.
   findings, then resource lists in main; statistics/usage in aside. Workload
   provenance is a flat section. Issue-count chips include resource and image
   metadata issues consistently across scopes.
+- Workload headers show kind and namespace in breadcrumbs only. Omit standalone
+  and issue-count badges when findings are already listed on the detail page.
+  Built-in kinds omit API-group suffixes; custom kinds retain them. Image
+  upgrade buttons sit beside Restart and reveal a patch/minor/major selector and
+  verified-registry-tag override command, scoped to namespace and owner by
+  default; restarting stays a separate action. Container images and their
+  artifacts have an Upgrade policy subpage (navbar link, breadcrumb level, never
+  a modal). Its upgrade level (patch, minor, any newer version) selects
+  the tag matcher too (`semver` 3.3, 3 or `*`; several lines become one regex),
+  keeping each tag's flavor suffix; calendar-versioned declarations of one recognized shape
+  (`RELEASE.<timestamp>`, `YYYY.MM.DD`, `YYYY-MM-DD`) get a calver policy instead
+  of a level. Changelog tags compare as plain semver or as the calendar tag;
+  only image tags keep their `v` spelling; namespace/global scope and a release quarantine (24h,
+  48h, 72h, 1 week default, 2 weeks, 1 month) complete one copyable command. Below it,
+  list each running image, its target image and up to three top-level workloads
+  using it (then "N more"), applying the quarantine to the scraper's first
+  observations and never going below the running release.
+  Copyable commands use `EOF` heredocs, Bash highlighting, and top-aligned
+  label and copy controls. Rules only change tags; Pods change
+  at their next restart.
 - Shared `app/components/scope/` cards follow findings: Containers (`ImagesCard`),
   Pods (`PodsCard`, except on Pod pages), Volumes (`VolumesCard`; omit on
   workload/Pod pages without claims). Resource-specific Resources, Descendants,
@@ -93,6 +113,18 @@ MCP. Keep each view to about ten MCP calls, without pagination.
 
 ## Images, sources and vulnerabilities
 
+- Applications prefers OIDC registrations and fills unregistered namespace/host
+  pairs with likely literal Ingress entrypoints, labelled Inferred from Ingress.
+  Prefer root/UI routes; omit API, callback, health, asset and regex routes from
+  inferred launchers. Keep remaining host inventory behind Show all hosts.
+  Load the two sources independently so missing OIDC support never blocks Ingress
+  discovery. Inferred routes do not establish application access or availability.
+
+- Artifact Overview shows the closest catalog layer match in Base image, retaining
+  alternatives and platform identity. Describe it as a matched ancestor, since
+  missing catalog entries cannot prove the immediate Dockerfile parent. Keep
+  declared OCI base labels distinct from matched ancestry.
+
 - ELF interpreter maps are artifact subpages. Group retained binary evidence by
   architecture and declared interpreter path, keeping static executables, shared
   objects and unknown classifications separate. Loader-family labels are name
@@ -113,6 +145,8 @@ MCP. Keep each view to about ten MCP calls, without pagination.
   oldest config time, or newest file time without declared time, and include
   platform identity. Missing/invalid facts stay unknown; agreement needs no warning.
 - Filesystem, package and vulnerability evidence share one CycloneDX artifact.
+  The SBOM view lists packages first and retained files in a separate card below,
+  with independent counts and an explicit note that file evidence is bounded.
   File rows expose MIME, modification time and ELF linking. Count the full image,
   retain only 1,000 newest regular-file records and mark incomplete counts.
   Config timestamps remain distinct from file timestamps; labels/config retain
@@ -182,7 +216,7 @@ MCP. Keep each view to about ten MCP calls, without pagination.
 
 - Preserve the requested local path/query/fragment in window-scoped OIDC state;
   restore only after validated callback. Connect from Settings/root defaults to
-  Executive Summary. Assigned Chrome profiles receive only the local return path;
+  Executive Summary. Assigned browser profiles receive only the local return path;
   OAuth state/tokens never cross windows.
 - Hosted single-endpoint dashboards automatically start OIDC once per endpoint
   per window without a usable session; clear the attempt on success. Settings
@@ -194,6 +228,10 @@ MCP. Keep each view to about ten MCP calls, without pagination.
   visible. Never accept unmatched callbacks or fall back to anonymous.
 
 ## Packages and lifecycle evidence
+
+- Show a normalized upstream version separately when distro packaging differs
+  from the observed package version. Preserve the original PURL/version and keep
+  upstream lifecycle dates separate from distribution backport/support policy.
 
 - Packages is a fixed Workloads section link. The list contains compact package
   identities/counts; one detail request loads observed versions, image/platform

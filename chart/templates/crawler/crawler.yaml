@@ -11,7 +11,7 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-crawler
+  name: driftmower-crawler
 rules:
   - apiGroups: [codemowers.io]
     resources: [sourcerepositories, containerimages]
@@ -30,11 +30,11 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/instance: {{ .Release.Name | quote }}
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-crawler
+  name: driftmower-crawler
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-crawler
+  name: driftmower-crawler
 subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-crawler
@@ -172,15 +172,19 @@ spec:
             # kubectl port-forward only, never through the Service.
             - containerPort: 8082
               name: ui
+          # Loading retained evidence briefly starves a low CPU request after
+          # start; probe once that has settled.
           livenessProbe:
             httpGet:
               path: /healthz
               port: health
+            initialDelaySeconds: 30
             periodSeconds: 30
           readinessProbe:
             httpGet:
               path: /readyz
               port: health
+            initialDelaySeconds: 10
             periodSeconds: 10
           {{- with .Values.crawler.resources }}
           resources:

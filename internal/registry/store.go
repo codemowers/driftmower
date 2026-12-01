@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -227,7 +228,7 @@ func (s *Store) Repository(name, digest string) (*RepositoryDetail, bool) {
 			images[i].Entrypoint, images[i].Cmd, images[i].WorkingDir, images[i].User = nil, nil, "", ""
 		}
 	}
-	return &RepositoryDetail{RepositorySummary: summary(repo), Images: images}, true
+	return &RepositoryDetail{RepositorySummary: summary(repo), TagObservations: maps.Clone(repo.TagObservations), Images: images}, true
 }
 
 // The trie indexes full image chains at their terminal node, allowing a

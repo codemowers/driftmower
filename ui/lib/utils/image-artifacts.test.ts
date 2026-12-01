@@ -11,4 +11,7 @@ test("container image paths separate the image name, artifact and subpage", () =
   assert.deepEqual(parseContainerImagePath(segments), { key, artifact: digest, subpage: "sbom" })
   assert.deepEqual(parseContainerImagePath(key.split("/")), { key })
   assert.deepEqual(parseContainerImagePath([...key.split("/"), "-", "ref%2Fwith%2Fslashes"]), { key, artifact: "ref/with/slashes", subpage: undefined })
+  const imageSubpage = containerImageHref(key, undefined, "upgrade-policy")
+  assert.equal(imageSubpage, `/container-images/${key}/~/upgrade-policy`)
+  assert.deepEqual(parseContainerImagePath(imageSubpage.slice("/container-images/".length).split("/")), { key, subpage: "upgrade-policy" })
 })

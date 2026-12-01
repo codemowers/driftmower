@@ -114,6 +114,7 @@ func run(ctx context.Context, cancel context.CancelFunc) error {
 	defer done()
 	return server.Shutdown(shutdown)
 }
+
 func upload(ctx context.Context) error {
 	token, err := os.ReadFile("/token/token")
 	if err != nil {

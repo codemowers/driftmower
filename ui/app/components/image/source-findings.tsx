@@ -1,4 +1,5 @@
 "use client"
+import { relativeTimeFromNow } from "@/lib/utils/format-time"
 import { cn } from "@/lib/utils/cn"
 import LayoutCard from "@/app/components/layout/card"
 import { safeSourceURL, type SourceRelease } from "@/lib/features/crawler/sources"
@@ -50,6 +51,11 @@ function useSourceFindings(usage: ImageUsage) {
   }, [url])
   const current = result?.url === url ? result : undefined
   return { url, version, current, source: current?.source }
+}
+
+// Releases published in the image's source repository, as the changelog shows.
+export function useSourceReleases(usage: ImageUsage): SourceRelease[] | undefined {
+  return useSourceFindings(usage).source?.releases
 }
 
 // A card in the vulnerabilities card's style: title on the left, when the
@@ -184,7 +190,7 @@ export function ReleaseList({ releases, deployedVersions = [], runningImages }: 
           <summary className="flex cursor-pointer list-none items-center gap-2">
             <span className="font-mono font-medium">{release.tag}</span>
             {isRunning && <span className="rounded bg-brand-bg px-1.5 py-0.5 text-xs font-semibold text-brand-label" title={images.join("\n") || undefined}>running{images.length ? ` · ${images.length} ${images.length === 1 ? "image" : "images"}` : ""}</span>}
-            {release.published && <span className="text-xs text-muted-foreground">{new Date(release.published).toLocaleDateString()}</span>}
+            {release.published && <time dateTime={release.published} title={new Date(release.published).toLocaleString()} className="text-xs text-muted-foreground">{relativeTimeFromNow(release.published)}</time>}
             <span className="flex-1" />
             {safeSourceURL(release.url) && (
               <a href={safeSourceURL(release.url)} target="_blank" rel="noreferrer" title="View upstream release" aria-label="View upstream release" onClick={e => e.stopPropagation()} className="shrink-0 text-muted-foreground hover:text-brand-text">

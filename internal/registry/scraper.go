@@ -58,10 +58,12 @@ func LoadConfig(path string) (Config, error) {
 }
 
 type Scraper struct {
-	Client     *Client
-	Store      *Store
-	ConfigFile string
-	Log        *slog.Logger
+	AfterScrape            func(context.Context, *Repository) error
+	AdditionalRepositories func(context.Context) ([]RepositoryConfig, error)
+	Client                 *Client
+	Store                  *Store
+	ConfigFile             string
+	Log                    *slog.Logger
 }
 
 // Run rereads the mounted ConfigMap on each scheduling round. A bad update
@@ -71,7 +73,6 @@ func (s *Scraper) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.Store.Configure(cfg.Repositories)
 	active := map[string]bool{}
 	wakeup := make(chan struct{}, 1)
 	var mu sync.Mutex
@@ -79,18 +80,39 @@ func (s *Scraper) Run(ctx context.Context) error {
 	defer workers.Wait()
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
+	var extra []RepositoryConfig
 	for {
 		if next, err := LoadConfig(s.ConfigFile); err != nil {
 			s.Log.Error("registry configuration reload failed", "error", err)
 		} else {
 			cfg = next
-			s.Store.Configure(cfg.Repositories)
 		}
+		repositories := slices.Clone(cfg.Repositories)
+		if s.AdditionalRepositories != nil {
+			// A listing failure keeps the previous additions; neither it nor a
+			// single rule's status failure stops scraping.
+			next, err := s.AdditionalRepositories(ctx)
+			if err != nil {
+				s.Log.Error("additional repositories not fully refreshed", "error", err)
+			}
+			if next != nil || err == nil {
+				extra = next
+			}
+			for _, addition := range extra {
+				i := slices.IndexFunc(repositories, func(r RepositoryConfig) bool { return r.Repository == addition.Repository })
+				if i < 0 {
+					repositories = append(repositories, addition)
+				} else if repositories[i].TagPattern != addition.TagPattern {
+					repositories[i].TagPattern = "(?:" + repositories[i].TagPattern + ")|(?:" + addition.TagPattern + ")"
+				}
+			}
+		}
+		s.Store.Configure(repositories)
 		interval, _ := time.ParseDuration(cfg.Interval)
 		if s.Client.Status != nil {
-			s.Client.Status.Configure(cfg.Repositories)
+			s.Client.Status.Configure(repositories)
 		}
-		for _, r := range cfg.Repositories {
+		for _, r := range repositories {
 			if s.Client.Status != nil && s.Client.Status.Blocked(registryHost(r.Repository), time.Now()) != nil {
 				continue
 			}
@@ -132,6 +154,11 @@ func (s *Scraper) Run(ctx context.Context) error {
 				if err := s.Store.Put(repo); err != nil {
 					s.Log.Error("registry snapshot not saved", "repository", r.Repository, "error", err)
 					return
+				}
+				if s.AfterScrape != nil {
+					if err := s.AfterScrape(crawlCtx, repo); err != nil {
+						s.Log.Error("image upgrade policies not evaluated", "repository", r.Repository, "error", err)
+					}
 				}
 				if len(repo.Errors) > 0 {
 					s.Log.Warn("registry scraped with errors", "repository", r.Repository, "images", len(repo.Images), "tags", repo.MatchedTags, "errors", len(repo.Errors), "errorDetails", repo.Errors)
@@ -182,6 +209,7 @@ func (s *Scraper) Crawl(ctx context.Context, cfg RepositoryConfig, interval time
 	old := s.Store.Get(cfg.Repository)
 	now := time.Now()
 	repo := &Repository{Repository: cfg.Repository, TagPattern: cfg.TagPattern, CheckedAt: now, NextCrawl: now.Add(interval), Images: []Image{}, TagCheckedAt: map[string]time.Time{}, UnsupportedTags: map[string]string{}}
+	repo.TagObservations = map[string]TagObservation{}
 	fail := func(err error) {
 		if len(repo.Errors) < 100 {
 			repo.Errors = append(repo.Errors, err.Error())
@@ -199,6 +227,7 @@ func (s *Scraper) Crawl(ctx context.Context, cfg RepositoryConfig, interval time
 			repo.Images = old.Images
 			repo.TagCheckedAt = old.TagCheckedAt
 			repo.UnsupportedTags = old.UnsupportedTags
+			repo.TagObservations = old.TagObservations
 		}
 		return repo
 	}
@@ -233,6 +262,11 @@ func (s *Scraper) Crawl(ctx context.Context, cfg RepositoryConfig, interval time
 	resolved := map[string][]Image{}
 	paused := false
 	for _, tag := range tags {
+		if old != nil {
+			if obs, ok := old.TagObservations[tag]; ok {
+				repo.TagObservations[tag] = obs
+			}
+		}
 		if old != nil && old.UnsupportedTags[tag] != "" {
 			repo.UnsupportedTags[tag] = old.UnsupportedTags[tag]
 		}
@@ -263,6 +297,7 @@ func (s *Scraper) Crawl(ctx context.Context, cfg RepositoryConfig, interval time
 					repo.UnsupportedTags[tag] = unsupported.Error()
 					repo.TagCheckedAt[tag] = time.Now()
 					found = nil
+					delete(repo.TagObservations, tag)
 				} else if err != nil {
 					fail(fmt.Errorf("tag %s: %w", tag, err))
 					var upstream *HTTPError
@@ -272,6 +307,10 @@ func (s *Scraper) Crawl(ctx context.Context, cfg RepositoryConfig, interval time
 				} else {
 					delete(repo.UnsupportedTags, tag)
 					found = fetched
+					obs := repo.TagObservations[tag]
+					if obs.Digest != digest || obs.FirstObservedAt.IsZero() {
+						repo.TagObservations[tag] = TagObservation{Digest: digest, FirstObservedAt: now}
+					}
 					repo.TagCheckedAt[tag] = time.Now()
 				}
 			}

@@ -255,9 +255,11 @@ type PodSnapshot struct {
 	Containers          []PodContainer  `json:"containers"`
 }
 type PodContainer struct {
-	Name    string `json:"name"`
-	Image   string `json:"image"`
-	ImageID string `json:"imageID,omitempty"`
+	OriginalImage string `json:"originalImage,omitempty"`
+	ImageRule     string `json:"imageRule,omitempty"`
+	Name          string `json:"name"`
+	Image         string `json:"image"`
+	ImageID       string `json:"imageID,omitempty"`
 }
 
 // DeepCopyObject lets informer stores hold nodes; they are never mutated.

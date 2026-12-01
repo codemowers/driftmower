@@ -1,10 +1,11 @@
+import { displayKind } from "@/lib/kubernetes/kind"
 import { callTool } from "./connection"
 import type { DashboardSnapshot } from "./snapshot"
 import type { ImageUsage, ReleaseInfo, ReportWorkload } from "@/lib/cluster/reports"
 import { referenceKeys, enrichSnapshot } from "@/lib/features/crawler/enrich"
 
 export type InventoryStatus = Pick<DashboardSnapshot,"clusterContext"|"revision"|"observedAt"|"subscriptionUri"|"prometheusUrl"|"missingComponents">
-export type PodRow = { scanPod?:boolean; jobOwned?:boolean; issues?:import("@/lib/cluster/issues").WorkloadIssue[]; terminating?:boolean; security?:import("@/lib/cluster/pod-security").PodSecurity; priorityClassName?:string;priority?:number; name:string;namespace:string;uid:string;createdAt:string;nodeName?:string;phase:string;ips?:string[];hasImagePullSecrets:boolean;containers:{name:string;image:string;imageID?:string}[] }
+export type PodRow = { scanPod?:boolean; jobOwned?:boolean; issues?:import("@/lib/cluster/issues").WorkloadIssue[]; terminating?:boolean; security?:import("@/lib/cluster/pod-security").PodSecurity; priorityClassName?:string;priority?:number; name:string;namespace:string;uid:string;createdAt:string;nodeName?:string;phase:string;ips?:string[];hasImagePullSecrets:boolean;containers:{name:string;image:string;imageID?:string;originalImage?:string;imageRule?:string}[] }
 
 export function inventoryNamespace(path:string):string|undefined {
  const match=/^\/namespaces\/([^/]+)/.exec(path)
@@ -34,14 +35,14 @@ export function composeInventory(status:InventoryStatus,workloads:ReportWorkload
  for(const pod of pods){
   const owner=owners.get(`${pod.namespace}/${pod.name}`)
   const apiGroup=owner?.apiVersion?.includes("/")?owner.apiVersion.split("/")[0]:undefined
-  const root={apiGroup,qualifiedKind:apiGroup?`${owner!.kind}.${apiGroup}`:owner?.kind??"Pod",uid:owner?.uid??pod.uid,kind:owner?.kind??"Pod",name:owner?.name??pod.name,namespace:pod.namespace,groupKey:`${owner?.kind??"Pod"}/${pod.namespace}/${owner?.name??pod.name}`}
+  const root={apiGroup,qualifiedKind:displayKind(owner?.kind??"Pod",owner?.apiVersion),uid:owner?.uid??pod.uid,kind:owner?.kind??"Pod",name:owner?.name??pod.name,namespace:pod.namespace,groupKey:`${owner?.kind??"Pod"}/${pod.namespace}/${owner?.name??pod.name}`}
   snapshot.resources.push({uid:pod.uid,name:pod.name,namespace:pod.namespace,kind:"Pod",scanPod:pod.scanPod,security:pod.security,issues:pod.issues,jobOwned:pod.jobOwned,terminating:pod.terminating,priorityClassName:pod.priorityClassName,priority:pod.priority,createdAt:pod.createdAt,nodeName:pod.nodeName,phase:pod.phase,ips:pod.ips,...(root.uid!==pod.uid?{ownerUID:root.uid}:{})})
   for(const container of pod.containers){
    const canonical=referenceKeys(container.image)[0],name=canonical.split("@")[0].replace(/:[^/]*$/,""),slash=name.indexOf("/")
    const tagRef=container.image.split("@")[0],colon=tagRef.lastIndexOf(":"),tag=colon>tagRef.lastIndexOf("/")?tagRef.slice(colon+1):""
    const running=(container.imageID??"").replace(/^(docker-pullable|containerd|docker):\/\//,"")
    const digest=running.includes("@")?running.split("@")[1]:running.startsWith("sha256:")?running:canonical.split("@")[1]??""
-   const usage:ImageUsage={context:status.clusterContext,namespace:pod.namespace,podName:pod.name,uid:pod.uid,containerName:container.name,image:container.image,originalImage:container.image,imageId:running,controllerKind:root.kind,controllerName:root.name,hasImagePullSecrets:pod.hasImagePullSecrets,actualTag:tag,allActualTags:tag?[tag]:[],tagStatus:"known",digestSemver:null,imageInfo:{registry:name.slice(0,slash),repository:name.slice(slash+1),tag,digest,sourceStatus:"unknown"},versionStatus:{statusType:"no_data",deployedTag:tag,latestTag:null,majorDifference:0,minorDifference:0,patchDifference:0},workloadRootInfo:root,releaseInfo:owner?.helmReleaseName?releases.get(`helm/${owner.helmReleaseNamespace||owner.namespace}/${owner.helmReleaseName}`)??null:null,...(["Succeeded","Failed"].includes(pod.phase)?{finished:true}:{})}
+   const usage:ImageUsage={context:status.clusterContext,namespace:pod.namespace,podName:pod.name,uid:pod.uid,containerName:container.name,image:container.image,originalImage:container.originalImage??container.image,imageRule:container.imageRule,imageId:running,controllerKind:root.kind,controllerName:root.name,hasImagePullSecrets:pod.hasImagePullSecrets,actualTag:tag,allActualTags:tag?[tag]:[],tagStatus:"known",digestSemver:null,imageInfo:{registry:name.slice(0,slash),repository:name.slice(slash+1),tag,digest,sourceStatus:"unknown"},versionStatus:{statusType:"no_data",deployedTag:tag,latestTag:null,majorDifference:0,minorDifference:0,patchDifference:0},workloadRootInfo:root,releaseInfo:owner?.helmReleaseName?releases.get(`helm/${owner.helmReleaseNamespace||owner.namespace}/${owner.helmReleaseName}`)??null:null,...(["Succeeded","Failed"].includes(pod.phase)?{finished:true}:{})}
    snapshot.imageUsages.push(usage)
   }
  }

@@ -1,0 +1,210 @@
+{{- range $kind := list "ImageOverride" "ClusterImageOverride" "ImageUpgradePolicy" "ClusterImageUpgradePolicy" }}
+{{- $override := hasSuffix "ImageOverride" $kind }}
+{{- $plural := ternary (printf "%ss" (lower $kind)) (printf "%sies" (trimSuffix "y" (lower $kind))) $override }}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: {{ $plural }}.codemowers.io
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  group: codemowers.io
+  scope: {{ ternary "Cluster" "Namespaced" (hasPrefix "Cluster" $kind) }}
+  names:
+    kind: {{ $kind }}
+    plural: {{ $plural }}
+    singular: {{ lower $kind }}
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      {{- if not $override }}
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Ready")].status
+        - name: Evaluated
+          type: date
+          jsonPath: .status.evaluatedAt
+      {{- end }}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              required: [match, {{ ternary "replacement" "selection" $override }}]
+              properties:
+                reason:
+                  type: string
+                  maxLength: 1024
+                match:
+                  type: object
+                  required: [repository, tag]
+                  properties:
+                    repository:
+                      type: string
+                      maxLength: 255
+                      pattern: '^[a-z0-9][a-z0-9.-]*(:[0-9]+)?/[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*$'
+                      description: Fully qualified registry/repository, with canonical docker.io/library names for official images. Immutable; rules only ever change the tag within this repository.
+                      x-kubernetes-validations:
+                        - rule: self == oldSelf
+                          message: The matched repository is immutable; create a new rule for another image.
+                    tag:
+                      type: object
+                      description: An exact tag, or a semver prefix and/or an anchored RE2 regex; a tag must satisfy every matcher given.
+                      x-kubernetes-validations:
+                        - rule: has(self.exact) != (has(self.semver) || has(self.regex))
+                          message: Specify exact, or semver and/or regex.
+                      properties:
+                        exact:
+                          type: string
+                          pattern: '^[\w][\w.-]{0,127}$'
+                        semver:
+                          type: string
+                          pattern: '^(\*|(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,2})$'
+                          description: "MAJOR, MAJOR.MINOR or MAJOR.MINOR.PATCH without a v prefix, matched component-wise: 3 matches 3, 3.1 and 3.1.4 (also spelled v3.1.4). * matches any numeric version. Prereleases and suffixes never match."
+                        regex:
+                          type: string
+                          minLength: 2
+                          maxLength: 256
+                          x-kubernetes-validations:
+                            - rule: self.startsWith('^') && self.endsWith('$')
+                              message: Regex must be anchored.
+                    owner:
+                      type: object
+                      required: [apiVersion, kind, name]
+                      properties:
+                        apiVersion:
+                          type: string
+                          minLength: 1
+                          maxLength: 253
+                        kind:
+                          type: string
+                          minLength: 1
+                          maxLength: 253
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 253
+                {{- if $override }}
+                replacement:
+                  type: object
+                  required: [tag]
+                  properties:
+                    tag:
+                      type: string
+                      pattern: '^[\w][\w.-]{0,127}$'
+                      description: Literal tag within the matched repository, never another image reference. Overrides bypass policy release-age restrictions.
+                {{- else }}
+                selection:
+                  type: object
+                  x-kubernetes-validations:
+                    - rule: '!(has(self.calver) && has(self.upgradeLevel))'
+                      message: CalVer ordering and SemVer upgradeLevel are mutually exclusive.
+                  properties:
+                    upgradeLevel:
+                      type: string
+                      enum: [patch, minor, major]
+                      description: Defaults to patch. The level alone sets the scope; a partial declared tag locks only the components it declares. Only stable numeric tags with the same v prefix are eligible.
+                    minReleaseAge:
+                      type: string
+                      default: 168h
+                      maxLength: 64
+                      pattern: '^(0s|([0-9]+(\.[0-9]+)?(h|m|s))+)$'
+                      description: Defaults to seven days since first observation of the current tag and root manifest digest. Image build time is never publication age.
+                    calver:
+                      type: object
+                      required: [regex, layout]
+                      properties:
+                        regex:
+                          type: string
+                          maxLength: 256
+                          description: Anchored RE2 pattern with a named version capture.
+                        layout:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: Go time layout for the captured version; determines ordering, not publication age.
+                {{- end }}
+            status:
+              type: object
+              properties:
+                highWatermarks:
+                  type: object
+                  maxProperties: 1000
+                  description: Highest selected tag per declared source tag, retained across failed evaluations to prevent automatic downgrades.
+                  x-kubernetes-validations:
+                    - rule: self.all(k, k.matches('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'))
+                      message: Keys are declared source tags, never image references.
+                  additionalProperties:
+                    type: string
+                    pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+                observedGeneration:
+                  type: integer
+                  format: int64
+                evaluatedAt:
+                  type: string
+                  format: date-time
+                resolutions:
+                  type: object
+                  maxProperties: 1000
+                  description: Selected tag and root manifest digest per declared source tag, within the matched repository.
+                  x-kubernetes-validations:
+                    - rule: self.all(k, k.matches('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'))
+                      message: Keys are declared source tags, never image references.
+                  additionalProperties:
+                    type: object
+                    required: [tag, digest, firstObservedAt, eligibleAt, ageBasis]
+                    properties:
+                      tag:
+                        type: string
+                        pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+                      digest:
+                        type: string
+                        pattern: '^sha256:[a-f0-9]{64}$'
+                      firstObservedAt:
+                        type: string
+                        format: date-time
+                      eligibleAt:
+                        type: string
+                        format: date-time
+                      ageBasis:
+                        type: string
+                        enum: [firstObserved, running, declared]
+                        description: firstObserved for a release past its quarantine; running when a newer release already runs in the cluster and is kept rather than downgraded; declared when no newer release is eligible and the declared release stays, pinned by digest.
+                conditions:
+                  type: array
+                  maxItems: 8
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status, reason, message, lastTransitionTime]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                        enum: ['True', 'False', Unknown]
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      observedGeneration:
+                        type: integer
+                        format: int64
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+{{- end }}

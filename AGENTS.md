@@ -1,6 +1,8 @@
 # Repository guidance
 
 Driftmower is cluster infrastructure with one installation per cluster.
+Use fixed `driftmower-*` names for cluster-scoped resources; do not prepend
+namespace or release names or produce `driftmower-driftmower-*` names.
 
 ## Engineering guidance and cluster access
 

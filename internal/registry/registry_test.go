@@ -147,6 +147,9 @@ func TestRegistryCrawlPaginationAuthenticationVariantsAndConfigPersistence(t *te
 	if len(repo.Errors) != 0 || repo.ListedTags != 6 || repo.MatchedTags != 2 || len(repo.Images) != 3 {
 		t.Fatalf("unexpected crawl: %+v", repo)
 	}
+	if observation := repo.TagObservations["1.2.3-alpine"]; observation.Digest != sha256Digest(root) || observation.FirstObservedAt.IsZero() {
+		t.Fatalf("tag must retain the multi-platform root digest: %+v", observation)
+	}
 	for _, image := range repo.Images {
 		if len(image.Tags) != 2 || image.Labels["example"] != "label" || image.Created != "2026-11-01T12:00:00Z" || len(image.Entrypoint) != 1 {
 			t.Fatalf("metadata missing: %+v", image)
@@ -169,6 +172,9 @@ func TestRegistryCrawlPaginationAuthenticationVariantsAndConfigPersistence(t *te
 	second := scraper.Crawl(context.Background(), RepositoryConfig{Repository: repo.Repository, TagPattern: repo.TagPattern}, time.Hour)
 	if calls["/v2/library/python/manifests/1.2.3-alpine"] != before || len(second.Images) != 3 {
 		t.Fatal("recent tags were fetched again or metadata lost")
+	}
+	if second.TagObservations["1.2.3-alpine"] != repo.TagObservations["1.2.3-alpine"] {
+		t.Fatal("unchanged tag reset its first observation")
 	}
 }
 
@@ -256,6 +262,16 @@ func TestMovedTagRetainsHistoricalBase(t *testing.T) {
 	}
 	if err := store.Put(second); err != nil {
 		t.Fatal(err)
+	}
+	if first.TagObservations["1.2.3"].Digest == second.TagObservations["1.2.3"].Digest || !second.TagObservations["1.2.3"].FirstObservedAt.After(first.TagObservations["1.2.3"].FirstObservedAt) {
+		t.Fatal("moved tag must restart its quarantine")
+	}
+	reopened, err := OpenStore(store.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := reopened.Get(cfg.Repository).TagObservations["1.2.3"], second.TagObservations["1.2.3"]; got.Digest != want.Digest || !got.FirstObservedAt.Equal(want.FirstObservedAt) {
+		t.Fatal("tag observation lost after restart")
 	}
 	for _, image := range second.Images {
 		if image.Digest == first.Images[0].Digest && len(image.CurrentTags) != 0 {

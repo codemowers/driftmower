@@ -96,6 +96,7 @@ func New(d Deps) *mcp.Server {
 			addImageAnalysisTool(s, d.Workloads, d.Mapping)
 		}
 		addBaseImageTools(s, d.Workloads)
+		addImageVerifyTool(s, d.Workloads, d.Mapping)
 		addApplicationsTool(s, d.Workloads, d.Mapping)
 		addOIDCClientsTool(s, d.Workloads, d.Mapping)
 		addTrustBundlesTool(s, d.Workloads, d.Mapping)
