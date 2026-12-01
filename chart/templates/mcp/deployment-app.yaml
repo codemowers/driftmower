@@ -109,10 +109,6 @@ spec:
             - name: KUBERNETES_PUBLIC_API_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- if .Values.history.enabled }}
-            - name: DRIFT_PROMETHEUS_URL
-              value: http://{{ .Release.Name }}-prometheus:9090
-            {{- end }}
             {{- if .Values.operator.enabled }}
             - name: SCANNER_URL
               value: http://{{ .Release.Name }}-operator:8080

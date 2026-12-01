@@ -211,8 +211,3 @@ ui:
   enabled: true
   image: driftmower-ui
   nodeSelector: {}
-
-history:
-  # Optional dedicated history store; global Prometheus is the default.
-  enabled: false
-  storageClassName: ""
