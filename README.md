@@ -61,9 +61,10 @@ See [access configuration](docs/deployment.md#access-modes) for authentication o
 
 Download the executable for Linux, Intel Mac or Apple Silicon from
 [GitHub Releases](https://github.com/codemowers/driftmower/releases), make it
-executable and run it. The UI is included; Chrome or Chromium and your kubeconfig
-are all you need, plus any authentication tools your kubeconfig uses. See the
-[desktop installation guide](desktop/README.md) for platform details.
+executable and run it. The UI is included; Chrome, Chromium or Firefox and your
+kubeconfig are all you need, plus any authentication tools your kubeconfig
+uses. See the [desktop installation guide](desktop/README.md) for platform
+details.
 
 To build from a source checkout with Go and Node.js installed:
 
@@ -74,11 +75,13 @@ desktop/build.sh
 desktop/build/driftmower-desktop
 ```
 
-The application opens a Chrome or Chromium window. In **Settings**, select a
-kubeconfig connection and click **Connect**; use **Sign in** when prompted.
+The application opens your default browser when it is Chrome, Chromium or
+Firefox, otherwise whichever of them is installed; `--browser` chooses one.
+In **Settings**, select a kubeconfig connection and click **Connect**; use
+**Sign in** when prompted.
 If MCP has no Ingress, the desktop connects using an automatic port-forward.
 Use `--status` to see its PID, `--stop` to stop it, or `--restart` to restart.
-See the [desktop guide](docs/desktop.md) for Chrome profiles and connection details.
+See the [desktop guide](docs/desktop.md) for browser profiles and connection details.
 
 ## Documentation
 
