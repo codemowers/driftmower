@@ -6,7 +6,7 @@ import { LoaderCircle } from "lucide-react"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import NavBar from "@/app/components/core/nav-bar"
 import { useClusterState } from "@/lib/cluster/cluster-state"
-import { useSandboxContext } from "@/lib/tenancy/sandbox-context"
+import { hydrateSandboxContext, useSandboxContext } from "@/lib/tenancy/sandbox-context"
 import { presentationData, type DashboardSnapshot } from "./snapshot"
 import type { ImageUsage, ReleaseInfo } from "@/lib/cluster/reports"
 import { useFeatureFlags } from "@/app/components/feature-flags-init"
@@ -144,7 +144,8 @@ export default function Dashboard() {
    const profile=signedIn.profile
    if (cancelled) return
    setClaims({sub:profile.sub,name:profile.name,email:profile.email,groups:Array.isArray(profile.groups)?profile.groups as string[]:[]})
-   useSandboxContext.setState({hydrated:true,available:false,admin:false,initialized:true})
+   useSandboxContext.setState({initialized:true})
+   hydrateSandboxContext()
    if (location.pathname === "/" || location.pathname === "/callback") navigate("/executive-summary",true)
   })().catch(e=>{connectionProgress(null);setError(e.message)})
   return()=>{cancelled=true}

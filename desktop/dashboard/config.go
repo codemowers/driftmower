@@ -32,6 +32,10 @@ type Config struct {
 	KubeContext        string
 	McpURL             string
 	McpEndpoints       string
+	// platform-manager's base URL and the RFC 8707 resource the browser
+	// requests tokens for. Hosted dashboards only; empty hides sandboxes.
+	PlatformManagerURL      string
+	PlatformManagerResource string
 	// Lets people run kubelogin from Settings. Only the desktop application
 	// sets it: it runs as the person, on their machine.
 	KubeLogin bool
@@ -75,6 +79,14 @@ func LoadConfig(args []string) *Config {
 
 	cfg.KubeContext = os.Getenv("KUBECTL_CONTEXT")
 	cfg.McpEndpoints = os.Getenv("MCP_ENDPOINTS")
+
+	cfg.PlatformManagerURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PLATFORM_MANAGER_URL")), "/")
+	if cfg.PlatformManagerURL != "" {
+		cfg.PlatformManagerResource = strings.TrimSpace(os.Getenv("PLATFORM_MANAGER_RESOURCE"))
+		if cfg.PlatformManagerResource == "" {
+			cfg.PlatformManagerResource = cfg.PlatformManagerURL + "/api"
+		}
+	}
 
 	return cfg
 }

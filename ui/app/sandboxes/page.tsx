@@ -26,9 +26,9 @@ const UNAVAILABLE_COPY = {
   "not-configured":
     "Sandbox management is not configured for this cluster, so there is nothing to list.",
   "stale-session":
-    "Your session cannot obtain a platform-manager token. Log out and back in to refresh it.",
+    "Your session cannot obtain a platform-manager token. Sign out and back in to refresh it; if that does not help, check that the dashboard's OIDC client may request ui.platformManager.resource.",
   unreachable:
-    "platform-manager is configured but did not respond. Check that PLATFORM_MANAGER_URL points at a running service.",
+    "platform-manager is configured but did not respond. Check that ui.platformManager.url points at a running service that allows this dashboard's origin (CORS).",
   error: "Sandboxes could not be loaded.",
 }
 

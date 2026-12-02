@@ -231,6 +231,35 @@ and scanner settings through their normal Helm keys, rather than duplicate
 Skaffold environment defaults. `skaffold.env` selects the local values file.
 Image references and the selected kubectl context remain supplied by Skaffold.
 
+### Sandboxes (platform-manager)
+
+The hosted dashboard's Sandboxes pages and sandbox kubeconfigs come from
+platform-manager. The browser calls platform-manager's `/api/sandboxes` and
+`/api/sandboxes/<id>/kubeconfig` directly; the dashboard has no server-side
+proxy. Configure it with fully qualified URLs:
+
+```yaml
+ui:
+  platformManager:
+    url: https://platform-manager.example.com
+    # Optional; defaults to <url>/api.
+    resource: https://platform-manager.example.com/api
+```
+
+The dashboard publishes both as `PLATFORM_MANAGER_URL` and
+`PLATFORM_MANAGER_RESOURCE`. When set, dashboard sign-in names the
+platform-manager resource beside the MCP resource in its RFC 8707 authorization
+request, then obtains a platform-manager token from the same Passmower grant
+with a refresh-token grant for that resource. The chart lists both resources in
+the dashboard OIDCClient's `allowedResources`, as Passmower requires when
+`requireResourceAllowlist` is on. platform-manager must accept tokens whose
+audience is `resource` and whose client is the dashboard OIDCClient
+(`<namespace>.<release>-ui`), and must allow the dashboard origin with CORS.
+
+Unset, or with anonymous MCP authentication, sandbox features report that
+sandbox management is not configured. The desktop application has no
+platform-manager configuration, so the same applies there.
+
 ## Per-cluster components
 
 See [image overrides and upgrade policies](image-policies.md) for admission
