@@ -38,16 +38,21 @@ has its own `<Dockerfile>.dockerignore` beside it.
 A version tag such as `v0.9.3` triggers publication. The `v` prefix is required;
 tags without it fail release validation. Prerelease tags such as `v0.9.3-rc.1`
 produce prereleases. Branch pushes and manual runs execute
-checks and build desktop artifacts without publishing a release.
+checks, build desktop artifacts and build and scan the images without
+publishing anything.
 
 CI builds the desktop natively on Linux amd64/arm64 and macOS Intel/Apple Silicon
 runners. Every executable includes the built browser application. Linux builds
 are statically linked; macOS builds use the operating system's libraries without
 requiring Go or Node.js on the user's machine.
 
-After tests and all image indexes pass, CI packages immutable image digests into
-the chart and pushes it to `oci://ghcr.io/codemowers/charts/driftmower`. Chart
-versions omit the leading `v`; appVersion retains the Git tag.
+Images and the chart use the shared
+[codemowers/workflows](https://github.com/codemowers/workflows): each component
+is built for linux/amd64 and linux/arm64 on native runners, scanned, pushed by
+digest and joined into one image index. CI then pins the index digests into the
+chart as full `ghcr.io` references and pushes it to
+`oci://ghcr.io/codemowers/charts/driftmower`. Chart versions omit the leading
+`v`; appVersion retains the Git tag.
 
 The GitHub release is published after both the desktop matrix and OCI chart
 publication succeed. Its assets are:

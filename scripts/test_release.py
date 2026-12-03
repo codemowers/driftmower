@@ -12,14 +12,10 @@ import release
 class ReleaseTests(unittest.TestCase):
     def test_version_tags_and_prereleases(self):
         for tag in ["v1.2.3", "v0.9.3-rc.1"]:
-            result = release.metadata("push", "tag", tag)
-            self.assertEqual(result["publish"], "true")
-            self.assertEqual(result["chart_version"], tag.removeprefix("v"))
+            self.assertEqual(release.release_version(tag), tag.removeprefix("v"))
         for tag in ["1.2.3", "0.9.3-rc.1", "v1", "v1.2", "v1.2.3+build", "v1.2.3-01", "v01.2.3", "v1.2.3\nmalicious"]:
             with self.assertRaises(ValueError):
-                release.metadata("push", "tag", tag)
-        self.assertEqual(release.metadata("push", "branch", "main"), {"publish": "false"})
-        self.assertEqual(release.metadata("workflow_dispatch", "tag", "v1.2.3"), {"publish": "false"})
+                release.release_version(tag)
 
     def assets(self, directory, tag="1.2.3"):
         for target in release.TARGETS:

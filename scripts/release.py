@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Validate release tags and publish immutable desktop/chart release assets."""
+"""Publish immutable desktop and chart assets to a GitHub release."""
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,14 +19,6 @@ def release_version(tag):
     if not VERSION.fullmatch(tag):
         raise ValueError("Release tags must be vMAJOR.MINOR.PATCH[-PRERELEASE]")
     return tag.removeprefix("v")
-
-
-def metadata(event, ref_type, tag):
-    if event != "push" or ref_type != "tag":
-        return {"publish": "false"}
-    version = release_version(tag)
-    return {"publish": "true", "version": tag, "chart_version": version,
-            "prerelease": str("-" in version).lower()}
 
 
 def gh(*arguments):
@@ -103,20 +94,12 @@ def publish(repo, tag, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("metadata")
     upload = commands.add_parser("publish")
     upload.add_argument("--repo", required=True)
     upload.add_argument("--tag", required=True)
     upload.add_argument("--directory", type=Path, required=True)
     args = parser.parse_args()
-    if args.command == "metadata":
-        values = metadata(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF_TYPE"],
-                          os.environ["GITHUB_REF_NAME"])
-        with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
-            for key, value in values.items():
-                stream.write(f"{key}={value}\n")
-    else:
-        publish(args.repo, args.tag, args.directory)
+    publish(args.repo, args.tag, args.directory)
 
 
 if __name__ == "__main__":
